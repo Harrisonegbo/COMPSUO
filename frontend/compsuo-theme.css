@@ -1,15 +1,15 @@
 :root {
-  --navy: #172554;
-  --navy2: #244466;
-  --blue: #4268e8;
-  --teal: #0c9f83;
-  --purple: #8057e8;
-  --orange: #e98a32;
-  --red: #d94f61;
-  --ink: #17243a;
-  --muted: #64748b;
-  --line: #e3e9f2;
-  --bg: #f3f6fb;
+  --navy: #151d39;
+  --navy2: #203c58;
+  --blue: #5366d8;
+  --teal: #078f7d;
+  --purple: #7856ba;
+  --orange: #dd9140;
+  --red: #d95368;
+  --ink: #1c2740;
+  --muted: #6b7891;
+  --line: #e2e7f0;
+  --bg: #f4f6fb;
   --white: #fff;
   --shadow: 0 10px 28px rgba(23, 37, 84, .07);
 }
@@ -77,11 +77,13 @@ body {
 }
 
 .sidebar {
-  background: linear-gradient(180deg, #172554 0%, #153b58 55%, #102b45 100%);
+  background:
+    radial-gradient(ellipse at 18% 0, rgba(89, 107, 204, .2), transparent 25rem),
+    linear-gradient(180deg, #151d39 0%, #192b47 55%, #102a3d 100%);
 }
 
 .brandmark {
-  color: #73e5ce;
+  color: #68e0c3;
 }
 
 .nav button {
@@ -94,8 +96,8 @@ body {
 }
 
 .nav button.active {
-  background: linear-gradient(105deg, #6478f3, #367de8);
-  box-shadow: 0 7px 18px rgba(47, 105, 222, .28);
+  background: linear-gradient(105deg, #566bdc, #178b83);
+  box-shadow: 0 7px 18px rgba(40, 112, 143, .3);
 }
 
 .sidebar-bottom {
@@ -1019,8 +1021,8 @@ html body #pwAuthGate .pw-auth-card {
 html body #pwAuthGate .pw-auth-card::before {
   display: block;
   margin-bottom: 15px;
-  color: #4268e8;
-  content: "COMPSUO  /  BUSINESS INTELLIGENCE";
+  color: var(--teal);
+  content: "COMPSUO  /  PRICING INTELLIGENCE";
   font-size: 10px;
   font-weight: 800;
   letter-spacing: .13em;
@@ -1168,5 +1170,269 @@ html body #pwAuthGate #pwAuthMessage {
   .topbar,
   #pwAuthGate input {
     transition: none;
+  }
+}
+
+.sidebar {
+  border-right: 1px solid rgba(255, 255, 255, .07);
+  box-shadow: 8px 0 28px rgba(15, 29, 57, .08);
+}
+
+.nav button {
+  position: relative;
+  min-height: 46px;
+  border-radius: 10px;
+  color: #d3deef;
+}
+
+.nav button.active {
+  background: linear-gradient(105deg, rgba(83, 102, 216, .96), rgba(7, 143, 125, .92));
+  box-shadow: 0 8px 20px rgba(4, 17, 39, .2);
+}
+
+.nav button.active::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: #a4f0dc;
+  content: "";
+}
+
+.sidebar-bottom {
+  border-color: rgba(159, 195, 220, .2);
+  background: linear-gradient(145deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .035));
+  box-shadow: inset 0 1px rgba(255, 255, 255, .05);
+}
+
+.sidebar-bottom b {
+  display: block;
+  color: #f2f7ff;
+  font-size: 13px;
+}
+
+.sidebar-bottom p {
+  line-height: 1.55;
+}
+
+.sidebar-bottom button {
+  background: linear-gradient(105deg, #129a86, #087b78);
+  box-shadow: 0 6px 16px rgba(5, 15, 32, .2);
+}
+
+.topbar {
+  height: 68px;
+  border-bottom-color: rgba(220, 228, 239, .9);
+  box-shadow: 0 5px 18px rgba(22, 38, 67, .045);
+}
+
+.business-select {
+  min-height: 40px;
+  border-radius: 10px;
+  background: #fbfcff;
+}
+
+.content {
+  padding: 28px 28px 42px;
+}
+
+.pagehead {
+  position: relative;
+  min-height: 132px;
+  overflow: hidden;
+  padding: 23px 26px;
+  margin-bottom: 18px;
+  border: 1px solid #dfe6f0;
+  border-radius: 18px;
+  background: linear-gradient(115deg, #fff 0%, #f7f8ff 62%, #eff9f7 100%);
+  box-shadow: 0 10px 28px rgba(24, 40, 73, .055);
+}
+
+.pagehead::after {
+  position: absolute;
+  top: -110px;
+  right: 17%;
+  width: 240px;
+  height: 240px;
+  border: 1px solid rgba(83, 102, 216, .1);
+  border-radius: 50%;
+  box-shadow: 0 0 0 24px rgba(83, 102, 216, .025), 0 0 0 48px rgba(7, 143, 125, .025);
+  content: "";
+  pointer-events: none;
+}
+
+.pagehead-copy,
+.head-actions {
+  position: relative;
+  z-index: 1;
+}
+
+.page-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+  color: #087c72;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .13em;
+}
+
+.page-eyebrow::before {
+  width: 18px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--blue), var(--teal));
+  content: "";
+}
+
+.pagehead h1 {
+  font-size: 28px;
+  letter-spacing: -1px;
+}
+
+.pagehead p {
+  max-width: 650px;
+  margin-top: 5px;
+  color: #65748c;
+  line-height: 1.55;
+}
+
+.head-actions .btn {
+  min-height: 42px;
+}
+
+.btn.primary {
+  background: linear-gradient(110deg, #5366d8, #168b82);
+  border-color: transparent;
+  box-shadow: 0 5px 14px rgba(49, 100, 157, .16);
+}
+
+.btn.primary:hover {
+  box-shadow: 0 8px 20px rgba(49, 100, 157, .24);
+}
+
+.kpis {
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.kpi {
+  min-height: 116px;
+  padding: 18px 19px;
+  border-radius: 15px;
+}
+
+.kpi-icon {
+  border-radius: 13px;
+}
+
+.kpi-label {
+  color: #66758d;
+  font-size: 11px;
+  letter-spacing: .025em;
+}
+
+.kpi-value {
+  font-size: 28px;
+}
+
+.card {
+  border-color: #e1e7f0;
+  border-radius: 15px;
+  box-shadow: 0 8px 24px rgba(22, 38, 67, .05);
+}
+
+.card:hover {
+  border-color: #cdd8e8;
+  box-shadow: 0 14px 32px rgba(22, 38, 67, .085);
+}
+
+.card-head {
+  padding: 18px 19px 12px;
+}
+
+.card-head h2 {
+  color: #202c45;
+  font-size: 14px;
+  letter-spacing: -.025em;
+}
+
+.card-head p {
+  color: #7a879b;
+  line-height: 1.5;
+}
+
+.table th {
+  background: #f6f8fc;
+  color: #64748b;
+  font-size: 9px;
+  letter-spacing: .08em;
+}
+
+.table td {
+  color: #34425a;
+}
+
+.briefing {
+  border-color: #dfe6f0;
+  background: linear-gradient(130deg, #fff, #f8faff);
+}
+
+.brief {
+  background: rgba(255, 255, 255, .8);
+}
+
+@media (max-width: 980px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .content {
+    padding: 22px 18px 32px;
+  }
+
+  .pagehead {
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+  }
+
+  .head-actions {
+    width: auto;
+    flex-direction: row;
+  }
+
+  .head-actions .btn {
+    width: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    height: 62px;
+  }
+
+  .content {
+    padding: 18px 14px 28px;
+  }
+
+  .pagehead {
+    display: grid;
+    gap: 16px;
+    min-height: 0;
+    padding: 18px;
+  }
+
+  .head-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .head-actions .btn {
+    width: 100%;
   }
 }
