@@ -929,3 +929,244 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+body {
+  background:
+    radial-gradient(ellipse at 92% 0, rgba(91, 131, 238, .1), transparent 34rem),
+    var(--bg);
+}
+
+.topbar {
+  background: rgba(255, 255, 255, .94);
+  backdrop-filter: blur(14px);
+}
+
+.content {
+  padding-top: 26px;
+}
+
+.pagehead {
+  padding: 20px 22px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(218, 227, 240, .9);
+  border-radius: 16px;
+  background: linear-gradient(115deg, #fff 0%, #f8faff 100%);
+  box-shadow: 0 8px 24px rgba(23, 37, 84, .045);
+}
+
+.pagehead h1 {
+  font-size: 27px;
+  letter-spacing: -.9px;
+}
+
+.pagehead p {
+  max-width: 680px;
+  line-height: 1.6;
+}
+
+.card {
+  border-color: #e1e8f2;
+  box-shadow: 0 8px 24px rgba(23, 37, 84, .055);
+}
+
+.card-head {
+  padding-top: 18px;
+}
+
+.kpi {
+  min-height: 108px;
+  align-items: center;
+}
+
+.kpi-value {
+  letter-spacing: -.9px;
+}
+
+.table th {
+  color: #60738b;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .055em;
+}
+
+html body:not(.pw-authenticated) {
+  overflow: hidden;
+}
+
+html body:not(.pw-authenticated) .app {
+  display: none;
+}
+
+html body #pwAuthGate {
+  overflow: auto;
+  padding: clamp(16px, 5vw, 36px);
+  background:
+    radial-gradient(ellipse at 15% 14%, rgba(80, 119, 238, .17), transparent 28rem),
+    radial-gradient(ellipse at 88% 90%, rgba(12, 159, 131, .11), transparent 25rem),
+    linear-gradient(145deg, #f6f8fd, #edf2f9);
+}
+
+html body #pwAuthGate .pw-auth-card {
+  width: min(460px, 100%);
+  padding: clamp(24px, 5vw, 38px);
+  border: 1px solid rgba(216, 226, 240, .9);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 24px 70px rgba(28, 51, 91, .14);
+  backdrop-filter: blur(12px);
+}
+
+html body #pwAuthGate .pw-auth-card::before {
+  display: block;
+  margin-bottom: 15px;
+  color: #4268e8;
+  content: "COMPSUO  /  BUSINESS INTELLIGENCE";
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .13em;
+}
+
+html body #pwAuthGate h1 {
+  margin-bottom: 9px;
+  color: #17243a;
+  font-size: clamp(23px, 5vw, 28px);
+  letter-spacing: -.8px;
+}
+
+html body #pwAuthGate #pwAuthDescription {
+  margin: 0 0 21px;
+  color: #64748b;
+  line-height: 1.6;
+}
+
+html body #pwAuthGate label {
+  margin-top: 16px;
+  color: #34445c;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+html body #pwAuthGate input {
+  min-height: 46px;
+  border-color: #dce5f0;
+  border-radius: 10px;
+  background: #fbfcff;
+  color: #17243a;
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+
+html body #pwAuthGate input:focus {
+  border-color: #7894ed;
+  outline: 0;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(66, 104, 232, .12);
+}
+
+html body #pwAuthGate .btn.primary {
+  min-height: 46px;
+  margin-top: 2px;
+  border-radius: 10px;
+}
+
+html body #pwAuthGate .pw-auth-switch {
+  margin: 20px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+html body #pwAuthGate .pw-auth-switch button {
+  padding: 5px;
+  border-radius: 6px;
+}
+
+html body #pwAuthGate .pw-auth-switch button:hover {
+  background: #f0f4ff;
+}
+
+html body #pwAuthGate #pwAuthMessage {
+  margin: 12px 0;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .content {
+    padding-top: 18px;
+  }
+
+  .pagehead {
+    padding: 16px;
+  }
+}
+
+@media (max-height: 640px) {
+  html body #pwAuthGate {
+    align-items: start;
+  }
+
+  html body #pwAuthGate .pw-auth-card {
+    margin: auto 0;
+    padding: 20px 24px;
+  }
+
+  html body #pwAuthGate #pwAuthDescription {
+    margin-bottom: 12px;
+  }
+
+  html body #pwAuthGate label {
+    margin-top: 10px;
+  }
+
+  html body #pwAuthGate input {
+    min-height: 40px;
+  }
+
+  html body #pwAuthGate #pwAuthMessage {
+    min-height: 14px;
+    margin: 6px 0;
+  }
+
+  html body #pwAuthGate .pw-auth-switch {
+    margin-top: 12px;
+  }
+}
+
+@media (max-width: 390px) {
+  .hamburger {
+    gap: 5px;
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  .menu-label {
+    font-size: 12px;
+  }
+
+  .business-select {
+    width: 30vw;
+    max-width: 116px;
+  }
+
+  .top-right {
+    min-width: 0;
+    flex-shrink: 1;
+    gap: 6px;
+  }
+
+  .top-right .btn {
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+
+  .country-picker-button {
+    min-width: 40px;
+    padding-right: 7px;
+    padding-left: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar,
+  #pwAuthGate input {
+    transition: none;
+  }
+}
