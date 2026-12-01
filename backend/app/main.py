@@ -13,7 +13,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, HttpUrl, Field
-from sqlalchemy import create_engine, String, Float, DateTime, Text, Integer, ForeignKey, text, func
+from sqlalchemy import create_engine, String, Float, DateTime, Text, Integer, ForeignKey, inspect, text, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 from dotenv import load_dotenv
@@ -27,12 +27,28 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 class Base(DeclarativeBase): pass
 
+CompetitorIndustry = Literal[
+    "All business sectors",
+    "General business",
+    "Small business",
+    "Large enterprise",
+    "Enterprise",
+    "Retail / FMCG",
+    "Pharmacy",
+    "Small shops",
+    "Food / bakery",
+    "Professional services",
+    "Distribution / wholesale",
+    "Manufacturers / manufacturing",
+    "Hospitals",
+]
 class Competitor(Base):
     __tablename__ = "competitors"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     url: Mapped[str] = mapped_column(String(2048), unique=True)
     product_or_service: Mapped[str] = mapped_column(String(300))
+    industry: Mapped[str] = mapped_column(String(80), default="General business")
     target_price: Mapped[float] = mapped_column(Float)
     currency: Mapped[str] = mapped_column(String(8), default="USD")
     last_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -129,6 +145,11 @@ class BootstrapClaim(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+if "industry" not in {column["name"] for column in inspect(engine).get_columns("competitors")}:
+    with engine.begin() as connection:
+        connection.execute(text(
+            "ALTER TABLE competitors ADD COLUMN industry VARCHAR(80) NOT NULL DEFAULT 'General business'"
+        ))
 app = FastAPI(title="COMPSUO API", version="0.2.0")
 _default_cors_origins = [
     "http://localhost:3000",
@@ -590,6 +611,7 @@ class CompetitorIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     url: Optional[HttpUrl] = None
     product_or_service: str = Field(min_length=1, max_length=300)
+    industry: CompetitorIndustry = "General business"
     target_price: float = Field(ge=0)
     currency: str = Field(default="USD", min_length=3, max_length=8)
     google_place_id: Optional[str] = Field(default=None, min_length=1, max_length=255)
@@ -736,6 +758,7 @@ def list_competitors(db: Session = Depends(db_session)):
             "name": row.name,
             "url": row.url,
             "product_or_service": row.product_or_service,
+            "industry": row.industry or "General business",
             "target_price": row.target_price,
             "currency": row.currency,
             "last_price": row.last_price,
@@ -770,7 +793,14 @@ async def add_competitor(payload: CompetitorIn, db: Session = Depends(db_session
         raise HTTPException(400,"Local network URLs are not allowed.")
     existing = db.query(Competitor).filter_by(url=website_url).first()
     if existing: raise HTTPException(409,"This competitor URL is already monitored.")
-    row = Competitor(name=payload.name,url=website_url,product_or_service=payload.product_or_service,target_price=payload.target_price,currency=payload.currency.upper())
+    row = Competitor(
+        name=payload.name,
+        url=website_url,
+        product_or_service=payload.product_or_service,
+        industry=payload.industry,
+        target_price=payload.target_price,
+        currency=payload.currency.upper(),
+    )
     db.add(row)
     if payload.google_place_id and place_data:
         db.flush()

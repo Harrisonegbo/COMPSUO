@@ -5,6 +5,7 @@ The dashboard loads only saved workspace records and configured provider data; i
 ## What is live
 
 - Competitor records, scans, uploaded invoice extraction, and alerts are stored by the FastAPI backend.
+- Competitor Price Watch categorizes monitors across general businesses, small businesses, large enterprises, retail/FMCG, pharmacies, small shops, food/bakeries, professional services, wholesale/distribution, manufacturers, hospitals, and cross-sector monitoring. Sector labels organize and filter monitors; exact prices still require a permitted public product or service URL.
 - Google Places can find competitor businesses and return an approximate business price level. Exact product or service prices are scanned from a monitored public website URL; Google Maps does not provide those item-level prices.
 - Competitor Price Watch compares saved website prices only when their currency matches the configured reference price. It shows scan evidence, freshness, and recorded history; it does not estimate profit impact from a price gap.
 - Competitor Price Watch freshness filters distinguish Fresh (within 24 hours), Recent (within 7 days), Stale (older than 7 days), and Not verified. Its evidence-readiness score is a heuristic, not a probability; review paths never change prices automatically.

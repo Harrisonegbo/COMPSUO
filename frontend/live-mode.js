@@ -463,13 +463,16 @@
     if (!body) return;
     const scanAvailable = PW_LIVE && providerHealth?.openai_configured !== false;
     const query = ($('#competitorSearch')?.value || '').trim().toLowerCase();
+    const industryFilter = $('#competitorIndustryFilter')?.value || 'all';
     const filter = $('#competitorFilter')?.value || 'all';
     const evidenceFilter = $('#competitorEvidenceFilter')?.value || 'all';
     const filtered = competitors.filter(item => {
-      const matchesQuery = `${item.item} ${item.competitor} ${item.category}`.toLowerCase().includes(query);
+      const industry = item.industry || 'General business';
+      const matchesQuery = `${item.item} ${item.competitor} ${industry}`.toLowerCase().includes(query);
       const position = watchPosition(item);
       const freshness = watchFreshness(item);
-      return matchesQuery && (filter === 'all' || filter === position)
+      return matchesQuery && (industryFilter === 'all' || industry === industryFilter)
+        && (filter === 'all' || filter === position)
         && (evidenceFilter === 'all' || evidenceFilter === freshness);
     });
     body.innerHTML = filtered.map(item => {
@@ -496,7 +499,7 @@
         : '';
       return `
         <tr>
-          <td><b>${esc(item.item)}</b><small>${esc(item.competitor)} · ${locationLabel}</small><small>SKU / GTIN not captured</small></td>
+          <td><b>${esc(item.item)}</b><small>${esc(item.industry || 'General business')} · ${esc(item.competitor)}</small><small>${locationLabel} · SKU / GTIN not captured</small></td>
           <td>${watchMoney(item.mine, item.currency)}<small>${esc(item.currency)}</small></td>
           <td>${hasPrice ? watchMoney(item.lastPrice, priceCurrency) : '—'}<small>${hasPrice ? esc(priceCurrency) : esc(item.checked || 'Not scanned')}</small></td>
           <td>${tag(watchPositionLabel(position), positionClass)}${gapLabel ? `<small>${gapLabel}</small>` : ''}</td>
@@ -803,9 +806,10 @@
       return `"${safe.replace(/"/g, '""')}"`;
     };
     const rows = [
-      ['Product / service', 'Competitor', 'Your reference', 'Reference currency', 'Last observed price', 'Observed currency', 'Position', 'Price gap percent', 'Last checked', 'Evidence', 'Public URL'],
+      ['Product / service', 'Business sector', 'Competitor', 'Your reference', 'Reference currency', 'Last observed price', 'Observed currency', 'Position', 'Price gap percent', 'Last checked', 'Evidence', 'Public URL'],
       ...competitors.map(item => [
         item.item,
+        item.industry || 'General business',
         item.competitor,
         item.mine,
         item.currency,
@@ -840,6 +844,7 @@
   }
 
   renderCompetitors = renderLiveCompetitors;
+  $('#competitorIndustryFilter')?.addEventListener('change', renderLiveCompetitors);
   $('#competitorEvidenceFilter')?.addEventListener('change', renderLiveCompetitors);
   $('#pwRefreshDecisionReview')?.addEventListener('click', renderDecisionReview);
 
@@ -1161,6 +1166,24 @@
     if (scanButton) return scanButton.click();
     return toast('Open the competitor list to scan this website.');
   };
+  const competitorIndustries = [
+    'All business sectors',
+    'General business',
+    'Small business',
+    'Large enterprise',
+    'Enterprise',
+    'Retail / FMCG',
+    'Pharmacy',
+    'Small shops',
+    'Food / bakery',
+    'Professional services',
+    'Distribution / wholesale',
+    'Manufacturers / manufacturing',
+    'Hospitals',
+  ];
+  const competitorIndustryOptions = selected => competitorIndustries
+    .map(industry => `<option value="${esc(industry)}" ${industry === selected ? 'selected' : ''}>${esc(industry)}</option>`)
+    .join('');
   addCompetitor = function () {
     if (!PW_LIVE) return toast('Connect to the live backend before adding a competitor.');
     openModal('Add monitored competitor', `
@@ -1176,11 +1199,12 @@
         </div>
         <div class="field"><label for="pwCompetitorName">Competitor name</label><input id="pwCompetitorName" required maxlength="200"></div>
         <div class="field"><label for="pwProductName">Product or service</label><input id="pwProductName" required maxlength="300" placeholder="Exact product or service"></div>
+        <div class="field"><label for="pwCompetitorIndustry">Business sector</label><select id="pwCompetitorIndustry" required>${competitorIndustryOptions('General business')}</select></div>
         <div class="field" style="grid-column:1/-1"><label for="pwCompetitorUrl">Public page with the exact price</label><input id="pwCompetitorUrl" type="url" required placeholder="https://example.com/product"></div>
         <div class="field"><label for="pwTargetPrice">Your reference price</label><input id="pwTargetPrice" type="number" min="0" step="any" required></div>
         <div class="field"><label for="pwCurrency">Currency code</label><input id="pwCurrency" value="USD" maxlength="8" required></div>
       </form>
-      <p style="font-size:11px;color:var(--muted)">Google Maps price levels are approximate business-level estimates. Exact item prices come only from the public price page above.</p>
+      <p style="font-size:11px;color:var(--muted)">Works across business sizes and sectors. Google Maps price levels are approximate business-level estimates; exact item prices come only from the supplied public price page.</p>
     `, `
       <button class="btn" type="button" onclick="closeModal()">Cancel</button>
       <button class="btn primary" type="button" id="pwSaveCompetitor">Add competitor</button>
@@ -1244,6 +1268,7 @@
     const url = $('#pwCompetitorUrl')?.value.trim();
     const price = Number($('#pwTargetPrice')?.value);
     const currency = $('#pwCurrency')?.value.trim().toUpperCase();
+    const industry = $('#pwCompetitorIndustry')?.value;
     if (!name || !product || !url || !Number.isFinite(price) || price < 0 || !currency) {
       toast('Enter a competitor, product or service, public price page, reference price, and currency.');
       return;
@@ -1265,6 +1290,7 @@
         body: JSON.stringify({
           name,
           product_or_service: product,
+          industry,
           url,
           target_price: price,
           currency,
