@@ -363,6 +363,100 @@
     }
   };
   const watchGap = item => (Number(item.lastPrice) - item.mine) / item.mine;
+  const watchFreshness = item => {
+    if (!watchHasPrice(item)) return 'missing';
+    const history = competitorHistory.get(item.id)?.rows || [];
+    const timestamps = [item.lastCheckedAt, ...history.map(row => row.captured_at)]
+      .map(value => Date.parse(value || ''))
+      .filter(Number.isFinite);
+    if (!timestamps.length) return 'missing';
+    const ageHours = Math.max(0, (Date.now() - Math.max(...timestamps)) / 3600000);
+    return ageHours <= 24 ? 'fresh' : ageHours <= 168 ? 'recent' : 'stale';
+  };
+  const watchRecentChanges = item => {
+    const rows = competitorHistory.get(item.id)?.rows || [];
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return rows.slice(0, -1).reduce((count, current, index) => {
+      const previous = rows[index + 1];
+      const currentAt = Date.parse(current.captured_at);
+      if (!Number.isFinite(currentAt) || currentAt < cutoff) return count;
+      return count + (current.currency === previous.currency && Number(current.price) !== Number(previous.price) ? 1 : 0);
+    }, 0);
+  };
+
+  function renderDecisionReview() {
+    const readiness = $('#pwReviewReadiness');
+    if (!readiness) return;
+    const groups = new Map();
+    competitors.filter(watchHasPrice).forEach(item => {
+      const key = `${item.item.trim().toLowerCase()}|${(item.lastPriceCurrency || item.currency || '').toUpperCase()}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    });
+    const matching = [...groups.values()].sort((left, right) => right.length - left.length)[0] || [];
+    const evidenceSources = new Set(matching.filter(item => item.lastEvidence).map(item => item.competitor.trim().toLowerCase()).filter(Boolean));
+    const observationsBySource = matching.map(item => {
+      const snapshots = (competitorHistory.get(item.id)?.rows || [])
+        .filter(row => row.evidence && String(row.evidence).trim()
+          && (row.currency || '').toUpperCase() === (item.lastPriceCurrency || item.currency || '').toUpperCase()
+          && Number.isFinite(Date.parse(row.captured_at || ''))
+          && Number.isFinite(Number(row.price)))
+        .map(row => ({ at: Date.parse(row.captured_at), price: Number(row.price), source: item.competitor }));
+      if (!snapshots.length && item.lastEvidence && item.lastCheckedAt && watchHasPrice(item)) {
+        const capturedAt = Date.parse(item.lastCheckedAt);
+        if (Number.isFinite(capturedAt)) snapshots.push({ at: capturedAt, price: Number(item.lastPrice), source: item.competitor });
+      }
+      return snapshots.sort((left, right) => left.at - right.at);
+    });
+    const datedObservations = observationsBySource.reduce((total, rows) => total + rows.length, 0);
+    const hasFreshEvidence = matching.some(item => item.lastEvidence && watchFreshness(item) === 'fresh');
+    const score = (datedObservations ? 40 : 0)
+      + (hasFreshEvidence ? 20 : 0)
+      + (datedObservations >= 2 ? 20 : 0)
+      + (evidenceSources.size >= 2 ? 20 : 0);
+    const movementSource = observationsBySource
+      .filter(rows => rows.length >= 2)
+      .sort((left, right) => right[right.length - 1].at - left[left.length - 1].at)[0];
+    let movement = 'Not assessed';
+    let movementDetail = 'Needs two dated observations from one source';
+    let movementDirection = null;
+    if (movementSource) {
+      const previous = movementSource[movementSource.length - 2];
+      const latest = movementSource[movementSource.length - 1];
+      const delta = latest.price - previous.price;
+      movementDirection = delta < 0 ? 'down' : delta > 0 ? 'up' : 'stable';
+      movement = delta < 0 ? 'Observed decline' : delta > 0 ? 'Observed increase' : 'Observed stability';
+      movementDetail = `${previous.source} · ${formatMoney(previous.price, matching[0]?.lastPriceCurrency || matching[0]?.currency)} → ${formatMoney(latest.price, matching[0]?.lastPriceCurrency || matching[0]?.currency)}`;
+    }
+
+    readiness.textContent = `${score} / 100`;
+    $('#pwReviewReadinessLabel').textContent = datedObservations
+      ? `${datedObservations} dated observation${datedObservations === 1 ? '' : 's'} · heuristic, not probability`
+      : 'No submitted evidence observations';
+    $('#pwReviewMovement').textContent = movement;
+    $('#pwReviewMovementDetail').textContent = movementDetail;
+    $('#pwReviewSources').textContent = String(evidenceSources.size);
+    $('#pwReviewSourceDetail').textContent = matching.length
+      ? `For ${matching[0].item} · same currency`
+      : 'No matching product and currency group';
+    $('#pwReviewScenario').textContent = 'Unavailable';
+    $('#pwReviewScenarioDetail').textContent = 'No profit simulator scenario is connected; costs and sales are not available here.';
+
+    let path = 'Hold & verify';
+    let guidance = 'Confirm product equivalence, currency, evidence date, and landed cost before considering a price change.';
+    if (score >= 60 && movementDirection === 'down') {
+      path = 'Protect margin';
+      guidance = 'Comparable prices show a decline. Check landed cost and your minimum margin before considering a response; do not match an unverified price.';
+    } else if (score >= 60 && evidenceSources.size >= 2) {
+      path = 'Controlled, reversible test';
+      guidance = 'Multiple sources have dated evidence. If product and offer conditions match, consider a limited test and review the measured outcome before scaling.';
+    } else if (score >= 40) {
+      path = 'Verify before acting';
+      guidance = 'Some dated evidence exists, but corroboration is limited. Refresh the source and verify the exact item, unit, currency, and promotion first.';
+    }
+    $('#pwReviewPath').textContent = path;
+    $('#pwReviewGuidance').textContent = guidance;
+  }
 
   function renderLiveCompetitors() {
     const body = $('#competitorRows');
@@ -370,138 +464,221 @@
     const scanAvailable = PW_LIVE && providerHealth?.openai_configured !== false;
     const query = ($('#competitorSearch')?.value || '').trim().toLowerCase();
     const filter = $('#competitorFilter')?.value || 'all';
+    const evidenceFilter = $('#competitorEvidenceFilter')?.value || 'all';
     const filtered = competitors.filter(item => {
       const matchesQuery = `${item.item} ${item.competitor} ${item.category}`.toLowerCase().includes(query);
       const position = watchPosition(item);
-      return matchesQuery && (filter === 'all' || filter === position);
+      const freshness = watchFreshness(item);
+      return matchesQuery && (filter === 'all' || filter === position)
+        && (evidenceFilter === 'all' || evidenceFilter === freshness);
     });
     body.innerHTML = filtered.map(item => {
       const priceCurrency = item.lastPriceCurrency || item.currency;
       const hasPrice = watchHasPrice(item);
       const comparable = watchPosition(item) !== 'uncomparable' && hasPrice;
-      const difference = comparable ? Number(item.lastPrice) - item.mine : null;
-      const gapPercent = comparable ? watchGap(item) * 100 : null;
       const history = competitorHistory.get(item.id);
-      const pastObservation = history?.rows?.[1];
-      let behavior = history?.error
-        ? 'History unavailable'
-        : history?.rows?.length
-          ? `${history.rows.length} saved observation${history.rows.length === 1 ? '' : 's'}`
-          : 'No scan history';
-      if (pastObservation && hasPrice) {
-        if ((pastObservation.currency || priceCurrency).toUpperCase() !== priceCurrency.toUpperCase()) {
-          behavior += ' · currency changed';
-        } else {
-          const movement = Number(item.lastPrice) - Number(pastObservation.price);
-          behavior += movement === 0
-            ? ' · unchanged vs previous'
-            : ` · ${movement < 0 ? '↓' : '↑'} ${watchMoney(Math.abs(movement), priceCurrency)} vs previous`;
-        }
-      }
-      const checkedAt = item.lastCheckedAt ? Date.parse(item.lastCheckedAt) : NaN;
-      const ageHours = Number.isFinite(checkedAt) ? Math.max(0, (Date.now() - checkedAt) / 3600000) : Infinity;
-      const freshness = !hasPrice
-        ? 'Awaiting first price'
-        : !item.lastEvidence
-          ? 'No saved evidence'
-          : ageHours < 2
-            ? 'Recent · verify'
-            : ageHours < 24
-              ? 'Check freshness'
-              : 'Stale · rescan';
-      const freshnessClass = !hasPrice || !item.lastEvidence || ageHours >= 24
-        ? 'danger'
-        : ageHours < 2 ? '' : 'warn';
+      const changeCount = watchRecentChanges(item);
+      const freshness = watchFreshness(item);
+      const freshnessLabel = freshness === 'fresh' ? 'Fresh' : freshness === 'recent' ? 'Recent' : freshness === 'stale' ? 'Stale' : 'Not verified';
+      const freshnessClass = freshness === 'fresh' ? '' : freshness === 'recent' ? 'warn' : freshness === 'stale' ? 'danger' : 'blue';
       const sourceUrl = safePublicUrl(item.url);
       const position = watchPosition(item);
       const positionClass = position === 'lower' ? 'warn' : position === 'uncomparable' || position === 'unobserved' ? 'blue' : '';
+      const locationLabel = item.googlePlaceId ? 'Maps profile linked · location detail unavailable' : 'Location not supplied';
+      const behavior = history?.error ? 'History unavailable' : `${changeCount} price change${changeCount === 1 ? '' : 's'} · 30 days`;
       const evidence = item.lastEvidence
-        ? `<small title="${esc(item.lastEvidence)}">${esc(item.lastEvidence.length > 78 ? `${item.lastEvidence.slice(0, 75)}…` : item.lastEvidence)}</small>`
-        : '<small>No price evidence saved</small>';
+        ? `<small title="${esc(item.lastEvidence)}">${esc(item.lastEvidence.length > 64 ? `${item.lastEvidence.slice(0, 61)}…` : item.lastEvidence)}</small>`
+        : '<small>No source evidence saved</small>';
+      const evidenceContext = item.lastEvidence ? 'Evidence submitted' : 'No evidence submitted · confidence not scored';
+      const gapAmount = comparable ? Number(item.lastPrice) - item.mine : null;
+      const gapLabel = comparable
+        ? `${gapAmount > 0 ? '+' : ''}${watchMoney(gapAmount, item.currency)} · ${(watchGap(item) * 100 > 0 ? '+' : '') + (watchGap(item) * 100).toFixed(1)}% vs your price`
+        : '';
       return `
         <tr>
-          <td><b>${esc(item.item)}</b><small>${esc(item.competitor)}</small></td>
+          <td><b>${esc(item.item)}</b><small>${esc(item.competitor)} · ${locationLabel}</small><small>SKU / GTIN not captured</small></td>
           <td>${watchMoney(item.mine, item.currency)}<small>${esc(item.currency)}</small></td>
           <td>${hasPrice ? watchMoney(item.lastPrice, priceCurrency) : '—'}<small>${hasPrice ? esc(priceCurrency) : esc(item.checked || 'Not scanned')}</small></td>
-          <td>${tag(watchPositionLabel(position), positionClass)}</td>
-          <td>${comparable ? `${difference > 0 ? '+' : difference < 0 ? '−' : ''}${watchMoney(Math.abs(difference), item.currency)}<small>${gapPercent > 0 ? '+' : ''}${gapPercent.toFixed(1)}% vs reference</small>` : '<span class="pw-muted">—</span>'}</td>
-          <td title="${esc(history?.error || '')}">${esc(behavior)}${history?.error ? `<small>${esc(history.error.slice(0, 72))}</small>` : ''}</td>
-          <td>${tag(freshness, freshnessClass)}${evidence}${sourceUrl ? `<a class="pw-evidence-link" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Open source ↗</a>` : ''}</td>
-          <td><button class="btn small" type="button" data-scan-competitor="${item.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>Scan now</button></td>
+          <td>${tag(watchPositionLabel(position), positionClass)}${gapLabel ? `<small>${gapLabel}</small>` : ''}</td>
+          <td title="Needs verified unit cost and sales volume">—<small>Needs cost + units</small></td>
+          <td title="${esc(history?.error || '')}">${esc(behavior)}<small>${tag(freshnessLabel, freshnessClass)} · ${esc(item.checked || 'No scan time')}</small><small>${evidenceContext}</small></td>
+          <td>${sourceUrl ? `<a class="pw-evidence-link" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Review source ↗</a><br>` : ''}<button class="btn small" type="button" data-scan-competitor="${item.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>${hasPrice ? 'Verify now' : 'Run first scan'}</button>${evidence}</td>
         </tr>`;
-    }).join('') || '<tr><td colspan="8" class="empty">No monitored competitors match this filter.</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="empty">No monitored competitors match this filter.</td></tr>';
     const count = $('#competitorCount');
     if (count) count.textContent = `${competitors.length} tracked item${competitors.length === 1 ? '' : 's'}`;
+    renderDecisionReview();
 
     const observed = competitors.filter(watchHasPrice);
-    const comparable = observed.filter(item => watchPosition(item) !== 'uncomparable');
-    const belowReference = comparable.filter(item => watchPosition(item) === 'lower');
+    const comparable = observed.filter(item => watchPosition(item) !== 'uncomparable' && item.mine > 0);
+    const lowerItems = comparable.filter(item => watchPosition(item) === 'lower');
     const unscanned = competitors.filter(item => !watchHasPrice(item));
-    $('#pwWatchTracked').textContent = String(competitors.length);
-    $('#pwWatchObserved').textContent = String(observed.length);
-    $('#pwWatchLower').textContent = String(belowReference.length);
-    $('#pwWatchUnscanned').textContent = String(unscanned.length);
-    $('#pwWatchLiveState').textContent = !PW_LIVE
-      ? 'Backend offline'
-      : scanAvailable ? 'Backend connected' : 'Live · scanner unavailable';
-    $('#pwWatchLiveState').className = `tag ${!PW_LIVE ? 'danger' : scanAvailable ? '' : 'warn'}`;
+    const gapAverage = comparable.length
+      ? comparable.reduce((sum, item) => sum + watchGap(item), 0) / comparable.length * 100
+      : null;
     const latestScan = competitors
       .map(item => item.lastCheckedAt ? Date.parse(item.lastCheckedAt) : NaN)
       .filter(Number.isFinite)
       .sort((left, right) => right - left)[0];
-    $('#pwWatchUpdatedAt').textContent = providerHealth?.openai_configured === false
-      ? 'Website scans are disabled: configure OPENAI_API_KEY on the backend.'
-      : latestScan
-        ? `Latest saved scan: ${new Date(latestScan).toLocaleString(selectedLocale)}`
-        : 'No completed website scans yet.';
-    const briefTitle = $('#pwWatchBriefTitle');
-    const briefText = $('#pwWatchBriefText');
-    if (!PW_LIVE) {
-      briefTitle.textContent = 'Live competitor data is unavailable';
-      briefText.textContent = 'Sign in and connect to the workspace backend to load monitored websites and saved observations.';
-    } else if (!competitors.length) {
-      briefTitle.textContent = 'Start with one competitor price';
-      briefText.textContent = 'Add a public product or service page and your own reference price. The first scan will create a saved observation.';
-    } else if (!observed.length) {
-      briefTitle.textContent = `${competitors.length} monitor${competitors.length === 1 ? ' is' : 's are'} ready for a first scan`;
-      briefText.textContent = 'No public price has been saved yet. Run a scan on a specific product page to start the market comparison.';
+    const priority = lowerItems
+      .sort((left, right) => watchGap(left) - watchGap(right))[0]
+      || comparable.slice().sort((left, right) => Math.abs(watchGap(right)) - Math.abs(watchGap(left)))[0];
+    const dateText = new Intl.DateTimeFormat(selectedLocale, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date());
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    $('#pwMorningDate').textContent = dateText;
+    $('#pwMorningGreeting').textContent = `${greeting} · Decision Engine`;
+    $('#pwMorningPriority').textContent = priority
+      ? `Priority 1: Verify ${priority.competitor}'s ${priority.item} listing at ${watchMoney(priority.lastPrice, priority.lastPriceCurrency || priority.currency)} (${Math.abs(watchGap(priority) * 100).toFixed(1)}% ${watchPosition(priority) === 'lower' ? 'below' : 'from'} your reference).`
+      : unscanned.length
+        ? `Priority 1: Scan ${unscanned[0].item} at ${unscanned[0].competitor}; no saved public price is available yet.`
+        : 'No comparable saved competitor price needs review.';
+    $('#pwMorningFollowup').textContent = 'Price position is not profit exposure. Unit cost, sales volume, and verified outcomes are not connected.';
+
+    $('#pwProfitRisk').textContent = '—';
+    $('#pwProfitRiskNote').textContent = 'Needs unit cost + sales volume';
+    $('#pwRecoverable').textContent = '—';
+    $('#pwRecoverableNote').textContent = 'No verified action outcomes recorded';
+    $('#pwPriceGap').textContent = gapAverage === null ? '—' : `${gapAverage > 0 ? '+' : ''}${gapAverage.toFixed(1)}%`;
+    $('#pwPriceGapNote').textContent = comparable.length
+      ? `Average market gap · ${comparable.length} same-currency observation${comparable.length === 1 ? '' : 's'}`
+      : 'No comparable live prices yet';
+    $('#pwTwinScore').textContent = 'Not scored';
+    $('#pwTwinScoreNote').textContent = 'Needs costs, demand, and outcomes';
+    $('#pwCoachScore').textContent = 'Twin score: not scored';
+    $('#pwCoachTiming').textContent = latestScan
+      ? `Latest scan: ${new Date(latestScan).toLocaleString(selectedLocale)}`
+      : 'Timing: no saved scan';
+    $('#pwCoachSummary').textContent = priority
+      ? `Observed ${watchMoney(priority.lastPrice, priority.lastPriceCurrency || priority.currency)} at ${priority.competitor} versus your ${watchMoney(priority.mine, priority.currency)} reference. Verify product equivalence and landed costs; the engine cannot estimate profit impact from current data.`
+      : 'Connect a monitored product page and record a price to compare your reference against a live observation.';
+    $('#pwEngineStatus').textContent = !PW_LIVE
+      ? 'Sign in to load workspace price records.'
+      : providerHealth?.openai_configured === false
+        ? 'Live records connected; price scans need OPENAI_API_KEY configured on the backend.'
+        : `${competitors.length} monitor${competitors.length === 1 ? '' : 's'} · ${observed.length} saved price${observed.length === 1 ? '' : 's'}${latestScan ? ` · refreshed ${new Date(latestScan).toLocaleTimeString(selectedLocale)}` : ''}`;
+
+    const mapsItems = competitors.filter(item => safePublicUrl(item.googleMapsUri));
+    $('#pwMapCoverage').textContent = mapsItems.length ? `${mapsItems.length} Maps profile${mapsItems.length === 1 ? '' : 's'}` : 'No location data';
+    $('#pwMapSummary').textContent = mapsItems.length
+      ? 'Linked business profiles provide approximate business-level price context only; exact shop distances and product prices are unavailable.'
+      : 'Exact micro-location prices and your shop location are not connected.';
+    $('#pwMapSources').innerHTML = mapsItems.slice(0, 3).map(item => {
+      const link = safePublicUrl(item.googleMapsUri);
+      const level = mapsPriceLevelLabel(item.googlePriceLevel);
+      return `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(item.competitor)}${level ? ` · approximate ${esc(level)} level` : ' · open Maps profile'} ↗</a>`;
+    }).join('');
+
+    const totalChanges = observed.reduce((sum, item) => sum + watchRecentChanges(item), 0);
+    const historyCount = observed.filter(item => (competitorHistory.get(item.id)?.rows?.length || 0) > 1).length;
+    $('#pwBehaviorCoverage').textContent = historyCount ? `${historyCount} with history` : 'Learning';
+    $('#pwBehaviorSummary').textContent = historyCount
+      ? `${totalChanges} recorded price change${totalChanges === 1 ? '' : 's'} in the last 30 days across ${historyCount} monitored item${historyCount === 1 ? '' : 's'}. No copycat pattern is inferred.`
+      : 'Price patterns need multiple dated observations. Copycat and weekend patterns also need your own price-change history.';
+
+    const freshCount = observed.filter(item => watchFreshness(item) === 'fresh').length;
+    const recentCount = observed.filter(item => watchFreshness(item) === 'recent').length;
+    const staleCount = observed.filter(item => watchFreshness(item) === 'stale').length;
+    const notVerifiedCount = observed.filter(item => watchFreshness(item) === 'missing').length;
+    const evidenceCount = observed.filter(item => Boolean(item.lastEvidence)).length;
+    $('#pwTrustCoverage').textContent = observed.length ? `${evidenceCount}/${observed.length} evidence` : 'No scans';
+    $('#pwTrustSummary').textContent = observed.length
+      ? `${freshCount} fresh · ${recentCount} recent · ${staleCount} stale · ${notVerifiedCount} not verified. No numeric trust score is calculated.`
+      : 'Trust score is not calculated. Review each source and scan time.';
+
+    const actionProduct = $('#pwActionProduct');
+    const actionSubtitle = $('#pwActionSubtitle');
+    const actionWhy = $('#pwActionWhy');
+    const actionConfidence = $('#pwActionConfidence');
+    const decisionOptions = $('#pwDecisionOptions');
+    if (priority) {
+      const position = watchPosition(priority);
+      const gap = watchGap(priority) * 100;
+      const sourceUrl = safePublicUrl(priority.url);
+      actionProduct.textContent = `· ${priority.item} · ${priority.competitor}`;
+      actionSubtitle.textContent = 'Three safe next steps based on the saved public observation; no price or supplier changes are applied.';
+      actionWhy.textContent = `${priority.competitor} listed ${priority.item} at ${watchMoney(priority.lastPrice, priority.lastPriceCurrency || priority.currency)}. Your reference is ${watchMoney(priority.mine, priority.currency)}${position === 'lower' ? `, a ${Math.abs(gap).toFixed(1)}% lower observation` : `, a ${Math.abs(gap).toFixed(1)}% difference`}. Verify the exact product, unit, tax, and delivery.`;
+      const priorityFreshness = watchFreshness(priority);
+      actionConfidence.textContent = priorityFreshness === 'fresh'
+        ? 'Fresh source · verify match'
+        : priorityFreshness === 'recent'
+          ? 'Recent source · verify match'
+          : 'Source needs review';
+      decisionOptions.innerHTML = `
+        <article class="pw-option-card"><span class="pw-eyebrow">A · REVIEW</span><h3>Verify the public listing</h3><p>Confirm product, size, tax, and delivery before making a pricing decision.</p><div class="pw-option-buttons">${sourceUrl ? `<a class="btn small" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Open source</a>` : '<span class="pw-muted">Source URL unavailable</span>'}</div></article>
+        <article class="pw-option-card"><span class="pw-eyebrow">B · REFRESH</span><h3>Scan the price again</h3><p>Capture a fresh website observation and compare it with the saved history.</p><div class="pw-option-buttons"><button class="btn small" type="button" data-scan-competitor="${priority.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>Scan again</button></div></article>
+        <article class="pw-option-card"><span class="pw-eyebrow">C · SHARE</span><h3>Ask your team to verify</h3><p>Copy a factual note with the observed price and your reference.</p><div class="pw-option-buttons"><button class="btn small" type="button" data-copy-note="${priority.id}">Copy WhatsApp / SMS note</button></div></article>`;
     } else {
-      briefTitle.textContent = `${observed.length} saved price observation${observed.length === 1 ? '' : 's'} · ${belowReference.length} below your reference`;
-      briefText.textContent = `${comparable.length} observation${comparable.length === 1 ? '' : 's'} can be compared in the same currency. Confirm the page, product match, tax, and delivery before acting; this is not a profit estimate.${providerHealth?.openai_configured === false ? ' New website scans need OPENAI_API_KEY configured on the backend.' : ''}`;
+      actionProduct.textContent = '';
+      actionSubtitle.textContent = 'No action recommendation until the engine has a same-currency saved price.';
+      actionWhy.textContent = unscanned.length
+        ? `Add or scan a public competitor URL for ${unscanned[0].item}. Profit at risk remains unavailable without unit cost and sales volume.`
+        : 'There are no comparable saved prices. Add a public URL or check that the monitored and reference currencies match.';
+      actionConfidence.textContent = 'Insufficient comparable evidence';
+      decisionOptions.innerHTML = '<div class="empty pw-action-empty">No supported price action yet. The engine will show an option after a comparable website price is saved.</div>';
     }
 
-    const actionCards = $('#pwActionCards');
-    const actionCount = $('#pwActionCount');
-    const actionItems = comparable
-      .filter(item => item.mine > 0)
-      .sort((left, right) => Math.abs(watchGap(right)) - Math.abs(watchGap(left)))
-      .slice(0, 3);
-    actionCount.textContent = `${comparable.length} comparable observation${comparable.length === 1 ? '' : 's'}`;
-    if (actionItems.length) {
-      actionCards.innerHTML = actionItems.map(item => {
-        const gap = watchGap(item) * 100;
-        const label = watchPositionLabel(watchPosition(item));
-        const safeUrl = safePublicUrl(item.url);
-        const freshnessInfo = item.checked || 'Scan time unavailable';
-        return `<article class="pw-action-card">
-          ${tag(label, watchPosition(item) === 'lower' ? 'warn' : '')}
-          <h3>${esc(item.item)} · ${esc(item.competitor)}</h3>
-          <p>Observed ${watchMoney(item.lastPrice, item.lastPriceCurrency || item.currency)} vs your reference ${watchMoney(item.mine, item.currency)} (${gap > 0 ? '+' : ''}${gap.toFixed(1)}%). Verify equivalent product and terms.</p>
-          <small>Saved scan: ${esc(freshnessInfo)}</small>
-          <div class="pw-action-buttons">
-            <button class="btn small" type="button" data-scan-competitor="${item.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>Scan again</button>
-            <button class="btn small" type="button" data-copy-note="${item.id}">Copy review note</button>
-            ${safeUrl ? `<a class="btn small" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">View source</a>` : ''}
-          </div>
-        </article>`;
-      }).join('');
-    } else if (observed.length) {
-      actionCards.innerHTML = '<div class="empty pw-action-empty">Saved prices use a different currency from your reference, so no direct gap or rank is shown.</div>';
-    } else {
-      actionCards.innerHTML = '<div class="empty pw-action-empty">Add a public product page, then scan it to get a real observation and a comparable reference.</div>';
+    const checkButton = $('#pwCheckPrices');
+    checkButton.disabled = !competitors.length || !scanAvailable;
+    if (!checkButton.dataset.bound) {
+      checkButton.dataset.bound = 'true';
+      checkButton.addEventListener('click', async () => {
+        if (!PW_LIVE || providerHealth?.openai_configured === false) {
+          toast('Price scans are unavailable until the live backend and OpenAI provider are connected.');
+          return;
+        }
+        if (!competitors.length) {
+          toast('Add a competitor URL before checking prices.');
+          return;
+        }
+        if (!window.confirm(`Scan ${competitors.length} monitored website${competitors.length === 1 ? '' : 's'}? This sends one request per site to the configured AI provider and uses its quota.`)) return;
+        checkButton.disabled = true;
+        let scanned = 0;
+        let scanError = null;
+        for (const item of competitors) {
+          $('#pwEngineStatus').textContent = `Scanning ${scanned + 1} of ${competitors.length}: ${item.competitor} · ${item.item}`;
+          try {
+            await pwApi(`/api/competitors/${item.id}/scan`, { method: 'POST' });
+            scanned += 1;
+          } catch (error) {
+            scanError = `Scan stopped at ${item.competitor}: ${error.message}`;
+            break;
+          }
+        }
+        try {
+          await refreshBackendRecords();
+        } catch (error) {
+          scanError = `Scans completed, but refreshing saved data failed: ${error.message}`;
+        } finally {
+          checkButton.disabled = !competitors.length || providerHealth?.openai_configured === false;
+        }
+        $('#pwEngineStatus').textContent = scanError || `Completed ${scanned} of ${competitors.length} website scans.`;
+        if (scanError) toast(scanError);
+        else toast(`Completed ${scanned} competitor scan${scanned === 1 ? '' : 's'}. Review each source before acting.`);
+      });
+    }
+    const viewActionsButton = $('#pwViewActions');
+    if (!viewActionsButton.dataset.bound) {
+      viewActionsButton.dataset.bound = 'true';
+      viewActionsButton.addEventListener('click', () => $('#pwDecisionOptions').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    }
+    const askButton = $('#pwAskEngine');
+    if (!askButton.dataset.bound) {
+      askButton.dataset.bound = 'true';
+      askButton.addEventListener('click', openDecisionQuestion);
+    }
+    const exportButton = $('#pwExportCompetitors');
+    if (!exportButton.dataset.bound) {
+      exportButton.dataset.bound = 'true';
+      exportButton.addEventListener('click', exportCompetitorReport);
     }
 
-    document.querySelectorAll('#competitorRows [data-scan-competitor], #pwActionCards [data-scan-competitor]').forEach(button => {
+    document.querySelectorAll('#competitorRows [data-scan-competitor], #pwDecisionOptions [data-scan-competitor]').forEach(button => {
       button.addEventListener('click', async () => {
         const id = button.getAttribute('data-scan-competitor');
         button.disabled = true;
@@ -519,7 +696,7 @@
         }
       });
     });
-    document.querySelectorAll('[data-copy-note]').forEach(button => {
+    document.querySelectorAll('#pwDecisionOptions [data-copy-note]').forEach(button => {
       button.addEventListener('click', async () => {
         const item = competitors.find(candidate => String(candidate.id) === button.getAttribute('data-copy-note'));
         if (!item) return;
@@ -546,13 +723,125 @@
           toast(`Could not refresh competitor data: ${error.message}`);
         } finally {
           refreshButton.disabled = false;
-          refreshButton.textContent = '↻ Refresh data';
+          refreshButton.textContent = '↻ Refresh live data';
         }
       });
     }
   }
 
+  function answerDecisionQuestion(question) {
+    const query = question.trim().toLowerCase();
+    if (!query) return 'Enter a product, competitor, or question to search saved price observations.';
+    if (/profit|risk|recover|margin|customer|sales/.test(query)) {
+      return 'Profit impact, recovery, margin, and customer loss are not calculated: this workspace does not connect verified unit costs, sales volume, or action outcomes.';
+    }
+    if (/copycat|follower|weekend|aggress/.test(query)) {
+      return 'Behaviour evidence is limited to price changes in saved scans. Copycat, follower, weekend, and aggression labels are not inferred without an owner price-change log and more history.';
+    }
+    const match = competitors.find(item =>
+      query.includes(item.item.toLowerCase()) || query.includes(item.competitor.toLowerCase()),
+    );
+    if (match) {
+      if (!watchHasPrice(match)) {
+        return `No website price is saved for ${match.item} at ${match.competitor}. The last scan status is ${match.checked || 'not scanned'}.`;
+      }
+      const currentPrice = watchMoney(match.lastPrice, match.lastPriceCurrency || match.currency);
+      const gapText = watchPosition(match) === 'uncomparable'
+        ? 'Currencies differ, so no direct price comparison is available.'
+        : `${Math.abs(watchGap(match) * 100).toFixed(1)}% ${watchPosition(match) === 'lower' ? 'below' : watchPosition(match) === 'higher' ? 'above' : 'within 3% of'} your reference ${watchMoney(match.mine, match.currency)}.`;
+      const evidence = match.lastEvidence ? ` Saved evidence: ${match.lastEvidence}.` : ' No source evidence was saved.';
+      return `${match.competitor} listed ${match.item} at ${currentPrice}; scanned ${match.checked || 'at an unknown time'}. ${gapText}${evidence} Verify the exact product, size, tax, and delivery before acting.`;
+    }
+    const lower = competitors.filter(item => watchPosition(item) === 'lower');
+    return `The workspace has ${competitors.length} monitored URL${competitors.length === 1 ? '' : 's'}, ${watchHasPriceCount()} saved website price${watchHasPriceCount() === 1 ? '' : 's'}, and ${lower.length} same-currency observation${lower.length === 1 ? '' : 's'} below your reference. Ask about a named product or competitor for its saved evidence.`;
+  }
+
+  function watchHasPriceCount() {
+    return competitors.filter(watchHasPrice).length;
+  }
+
+  function openDecisionQuestion() {
+    openModal(
+      'Ask the Decision Engine',
+      `<p style="font-size:12px;color:var(--muted)">Answers use saved competitor observations only. This is not an AI profit forecast or recommendation.</p><div class="field"><label for="pwDecisionQuestion">Question</label><input id="pwDecisionQuestion" placeholder="e.g. What is the latest rice price at North Market?"></div><div class="pw-voice-row"><button class="btn small" id="pwDecisionVoice" type="button">Use voice input</button><small id="pwDecisionVoiceStatus">Voice support depends on this browser.</small></div><p id="pwDecisionAnswer" class="pw-answer" role="status" aria-live="polite">Ask about a monitored product, competitor, or available evidence.</p>`,
+      '<button class="btn" onclick="closeModal()">Close</button><button class="btn primary" id="pwDecisionAsk" type="button">Ask</button>',
+    );
+    const input = $('#pwDecisionQuestion');
+    const answer = $('#pwDecisionAnswer');
+    $('#pwDecisionAsk').addEventListener('click', () => {
+      answer.textContent = answerDecisionQuestion(input.value);
+    });
+    $('#pwDecisionVoice').addEventListener('click', () => {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const status = $('#pwDecisionVoiceStatus');
+      if (!SpeechRecognition) {
+        status.textContent = 'Voice input is not supported in this browser.';
+        return;
+      }
+      const recognition = new SpeechRecognition();
+      recognition.lang = selectedLocale || 'en-US';
+      recognition.onresult = event => {
+        input.value = event.results[0][0].transcript;
+        status.textContent = 'Voice captured. Press Ask to search saved observations.';
+      };
+      recognition.onerror = event => {
+        status.textContent = `Voice input failed: ${event.error}.`;
+      };
+      try {
+        status.textContent = 'Listening…';
+        recognition.start();
+      } catch (error) {
+        status.textContent = `Voice input could not start: ${error.message}`;
+      }
+    });
+  }
+
+  async function exportCompetitorReport() {
+    const csvField = value => {
+      const text = String(value ?? '');
+      const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const rows = [
+      ['Product / service', 'Competitor', 'Your reference', 'Reference currency', 'Last observed price', 'Observed currency', 'Position', 'Price gap percent', 'Last checked', 'Evidence', 'Public URL'],
+      ...competitors.map(item => [
+        item.item,
+        item.competitor,
+        item.mine,
+        item.currency,
+        item.lastPrice ?? '',
+        item.lastPriceCurrency || item.currency,
+        watchPositionLabel(watchPosition(item)),
+        watchPosition(item) === 'uncomparable' || !watchHasPrice(item) ? '' : (watchGap(item) * 100).toFixed(2),
+        item.lastCheckedAt || '',
+        item.lastEvidence || '',
+        item.url || '',
+      ]),
+    ];
+    try {
+      const file = new File([`\uFEFF${rows.map(row => row.map(csvField).join(',')).join('\r\n')}`], 'profitwatch-decision-engine.csv', { type: 'text/csv;charset=utf-8' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: 'Competitor Price Decision Engine', text: 'Saved competitor price observations for review.', files: [file] });
+        toast('Decision Engine report shared.');
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Decision Engine CSV exported.');
+    } catch (error) {
+      if (error.name !== 'AbortError') toast(`Could not export/share report: ${error.message}`);
+    }
+  }
+
   renderCompetitors = renderLiveCompetitors;
+  $('#competitorEvidenceFilter')?.addEventListener('change', renderLiveCompetitors);
+  $('#pwRefreshDecisionReview')?.addEventListener('click', renderDecisionReview);
 
   function formatMoney(value, currency) {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';

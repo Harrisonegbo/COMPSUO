@@ -66,20 +66,36 @@
   <div class="card briefing"><h2>✦ Business Intelligence Briefing <span style="color:var(--muted);font-size:11px;font-weight:400;margin-left:8px">Your daily summary · Workspace insights</span></h2><div class="grid briefing-grid"><div class="brief"><span class="alert-icon" style="background:#ffeaeb;color:#d94b52">↑</span><div><b>Supplier costs increased</b><p class="briefing-copy"></p></div></div><div class="brief"><span class="alert-icon">⌕</span><div><b>Competitor changed pricing</b><p class="briefing-copy"></p></div></div><div class="brief"><span class="alert-icon" style="background:#dcf8eb;color:#059b70">✦</span><div><b>Potential savings identified</b><p>Supplier B may offer lower flour costs.</p></div></div><div class="brief"><span class="alert-icon" style="background:#f0eaff;color:#8057ee">✉</span><div><b>Negotiation opportunity</b><p>A supplier price-review email is ready to draft.</p></div></div></div></div>
 </section>
 <section class="page" id="page-competitors">
-  <div class="pagehead"><div><h1>Competitor Price Watch</h1><p>Live public-price observations, evidence, and decision support for your monitored products.</p></div><div class="head-actions"><button class="btn" id="pwRefreshCompetitors" type="button">↻ Refresh data</button><button class="btn primary" data-action="addCompetitor">＋ Add competitor</button></div></div>
-  <div class="pw-watch-brief card" aria-live="polite">
-    <div><span class="pw-eyebrow">MARKET BRIEF · LIVE WORKSPACE DATA</span><h2 id="pwWatchBriefTitle">Loading monitored prices…</h2><p id="pwWatchBriefText">Waiting for the saved competitor records and scan results.</p></div>
-    <div class="pw-brief-meta"><span class="tag blue" id="pwWatchLiveState">Connecting</span><small id="pwWatchUpdatedAt">Price comparisons require matching currencies.</small></div>
+  <div class="pagehead"><div><h1>Competitor Price Watch · Decision Engine</h1><p>One live view for market prices, evidence, and the next action to review.</p></div><div class="head-actions"><button class="btn" id="pwRefreshCompetitors" type="button">↻ Refresh live data</button><button class="btn primary" data-action="addCompetitor">＋ Add price monitor</button></div></div>
+  <section class="pw-morning-brief card" aria-live="polite">
+    <div class="pw-morning-mark" aria-hidden="true"></div>
+    <div class="pw-morning-copy"><span class="pw-eyebrow">MORNING BRIEFING · <span id="pwMorningDate">LIVE WORKSPACE</span></span><h2 id="pwMorningGreeting">Decision Engine is loading…</h2><p id="pwMorningPriority">Loading live competitor observations.</p><small id="pwMorningFollowup">Price gaps are comparisons only; profit impact requires verified cost and sales data.</small></div>
+    <button class="link" id="pwViewActions" type="button">View all actions →</button>
+  </section>
+  <div class="grid pw-engine-kpis" aria-label="Decision Engine metrics">
+    <div class="card pw-engine-kpi"><small>Profit at risk</small><strong id="pwProfitRisk">—</strong><span id="pwProfitRiskNote">Needs unit cost and sales volume</span></div>
+    <div class="card pw-engine-kpi"><small>Recoverable</small><strong id="pwRecoverable">—</strong><span id="pwRecoverableNote">No verified outcomes recorded</span></div>
+    <div class="card pw-engine-kpi"><small>Price gap</small><strong id="pwPriceGap">—</strong><span id="pwPriceGapNote">No comparable live prices yet</span></div>
+    <div class="card pw-engine-kpi"><small>Profit Twin Score</small><strong id="pwTwinScore">Not scored</strong><span id="pwTwinScoreNote">Needs costs, demand, and outcomes</span></div>
   </div>
-  <div class="grid pw-watch-metrics" aria-label="Competitor price summary">
-    <div class="card pw-watch-metric"><small>Monitored URLs</small><strong id="pwWatchTracked">—</strong><span>Saved in this workspace</span></div>
-    <div class="card pw-watch-metric"><small>Prices observed</small><strong id="pwWatchObserved">—</strong><span>Recorded website scans</span></div>
-    <div class="card pw-watch-metric"><small>Below your reference</small><strong id="pwWatchLower">—</strong><span>Comparable currency only</span></div>
-    <div class="card pw-watch-metric"><small>Need a first scan</small><strong id="pwWatchUnscanned">—</strong><span>No saved public price yet</span></div>
+  <div class="pw-quick-actions" aria-label="Decision Engine quick actions">
+    <button class="btn primary" id="pwCheckPrices" type="button">Check My Prices</button>
+    <button class="btn success" data-action="addCompetitor" type="button">Add Price — URL / Manual</button>
+    <button class="btn pw-ask-action" id="pwAskEngine" type="button">Ask Decision Engine — Chat / Voice</button>
+    <button class="btn pw-export-action" id="pwExportCompetitors" type="button">Export / Share Report</button>
+    <span id="pwEngineStatus" role="status" aria-live="polite"></span>
   </div>
-  <div class="notice">A website scan is an AI-extracted observation from the public URL you supplied, not a verified market quote. Check the source, product match, pack size, tax, and delivery before acting. Price gaps are not profit estimates; cost and demand data are not connected here.</div>
-  <div class="card pw-watch-actions"><div class="card-head"><div><h2>Action center</h2><p>Review the largest observed price gaps. Nothing changes your prices automatically.</p></div><span class="tag" id="pwActionCount">0 observations</span></div><div class="pw-action-list" id="pwActionCards"><div class="empty">Loading saved observations…</div></div></div>
-  <div class="card full-card pw-watch-table-card"><div class="card-head"><div><h2>Market decision table</h2><p>Compare your reference with the latest saved public price and its evidence.</p></div><span class="tag blue" id="competitorCount">0 tracked items</span></div><div class="filters"><input id="competitorSearch" placeholder="Search product, service, competitor…" aria-label="Search monitored competitors"><select id="competitorFilter" aria-label="Filter by price position"><option value="all">All price positions</option><option value="lower">Competitor cheaper</option><option value="higher">Competitor more expensive</option><option value="same">Similar price</option><option value="unobserved">Not scanned</option></select></div><div class="table-wrap"><table class="table pw-watch-table"><thead><tr><th>Product / service</th><th>Your reference</th><th>Observed price</th><th>Market position</th><th>Price gap</th><th>Observed behaviour</th><th>Trust & freshness</th><th>Next action</th></tr></thead><tbody id="competitorRows"></tbody></table></div></div>
+  <div class="card full-card pw-engine-table-card"><div class="card-head"><div><h2>Decision Table · Global · Auditable</h2><p>Each recommendation is based on a saved observation; no price is changed automatically.</p></div><span class="tag blue" id="competitorCount">0 tracked items</span></div><div class="filters"><input id="competitorSearch" placeholder="Search product, service, competitor…" aria-label="Search monitored competitors"><select id="competitorFilter" aria-label="Filter by price position"><option value="all">All price positions</option><option value="lower">Competitor cheaper</option><option value="higher">You are cheaper</option><option value="same">Similar price</option><option value="unobserved">Not scanned</option><option value="uncomparable">Currency differs</option></select></div><div class="table-wrap"><table class="table pw-engine-table"><thead><tr><th>Product · Location · SKU / GTIN</th><th>Your price</th><th>Market price</th><th>Position</th><th>Profit at risk</th><th>Behaviour · Trust · Timing</th><th>Recommended action</th></tr></thead><tbody id="competitorRows"></tbody></table></div></div>
+  <section class="pw-twin-panel" aria-live="polite"><div><span class="pw-eyebrow">PROFIT TWIN · SMART COACH · TIMING ENGINE</span><h2>Decision Engine coaching</h2><p id="pwCoachSummary">Waiting for live competitor data.</p></div><div class="pw-twin-badges"><span id="pwCoachScore">Twin score: not scored</span><span id="pwCoachTiming">Timing: unavailable</span><span>Coach active · evidence required</span></div></section>
+  <section class="card pw-action-center"><div class="card-head"><div><h2>Action Center <span id="pwActionProduct"></span></h2><p id="pwActionSubtitle">Review observed options; no automatic price or supplier changes.</p></div><span class="tag blue" id="pwActionConfidence">Evidence-led · no profit estimate</span></div><p class="pw-action-why" id="pwActionWhy">A live comparison will appear when monitored prices are available.</p><div class="pw-option-grid" id="pwDecisionOptions"><div class="empty pw-action-empty">No decision options until a comparable price is observed.</div></div></section>
+  <div class="grid pw-engine-intel">
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>GLOBAL PRICE GAP MAP</span><span class="tag blue" id="pwMapCoverage">No location data</span></div><h3>Location coverage</h3><div id="pwMapSummary" class="pw-intel-content">Exact micro-location prices and your shop location are not connected.</div><div id="pwMapSources" class="pw-map-sources"></div></section>
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>BEHAVIOUR INTELLIGENCE</span><span class="tag" id="pwBehaviorCoverage">Learning</span></div><h3>Observed price activity</h3><div id="pwBehaviorSummary" class="pw-intel-content">Price patterns will appear after multiple dated scans.</div><small>Copycat and weekend patterns need your own price-change history.</small></section>
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>COMPLIANCE + TRUST</span><span class="tag" id="pwTrustCoverage">No scans</span></div><h3>Evidence and freshness</h3><div id="pwTrustSummary" class="pw-intel-content">Trust score is not calculated. Review each source and scan time.</div><small>Recent &lt;2h · Check &lt;24h · Stale ≥24h</small></section>
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>ADD IN 30 SECONDS</span><span class="tag blue">URL monitor</span></div><h3>Capture a public price</h3><div class="pw-capture-modes"><span>Snap · unavailable</span><span>Voice · unavailable</span><span>Barcode · unavailable</span></div><div class="pw-intel-content">Photo, speech, and barcode capture need backend support. Add a public product URL and reference price now.</div><button class="btn small" type="button" data-action="addCompetitor">Add URL monitor</button></section>
+  </div>
+  <section class="card pw-template-strip"><div><h2>Industry Templates · One Engine, Every Industry</h2><p>URL-based competitor monitoring can be used across public product and service pages.</p></div><div class="pw-template-tags"><span>Retail</span><span>Pharmacy</span><span>Bakery</span><span>Factory</span><span>Chain</span><span>Distributor</span></div></section>
+  <footer class="pw-engine-footer"><b>PROFITWATCH DECISION ENGINE · LIVE MARKET LAYER</b><span>Cost Truth · Market Truth · Behaviour · Trust · Profit Simulation · Action</span><small>Market observations are live when saved. Cost, sales, crowd, and outcome data are not connected unless explicitly shown.</small></footer>
 </section>
 <section class="page" id="page-invoices">
   <div class="pagehead"><div><h1>Supplier Invoices</h1><p>Upload invoices and track supplier prices over time.</p></div><div class="head-actions"><button class="btn primary" data-action="upload">＋ Upload invoice</button></div></div>
@@ -218,12 +234,12 @@ const PW_LOCAL_HOST = ['localhost','127.0.0.1'].includes(location.hostname);
 const PW_DEFAULT_API_BASE = PW_LOCAL_HOST
   ? 'http://127.0.0.1:8001'
   : location.hostname === 'compsuo-dashboard.onrender.com'
-    ? 'https://compsuo-api-xiby.onrender.com'
+    ? 'https://compsuo-api.onrender.com'
     : location.hostname === 'compsuo-dashboard-staging.onrender.com'
       ? 'https://compsuo-api-staging.onrender.com'
-      : 'https://compsuo-api-xiby.onrender.com';
+      : 'https://compsuo-api.onrender.com';
 const pwSecureApiBase = base => {
-  const clean = (base || '').trim().replace(/\/+$/, '').replace(/^https?:\/\/(?:compsuo-api(?:-f1vl)?\.onrender\.com)(?=\/|$)/i, 'https://compsuo-api-xiby.onrender.com');
+  const clean = (base || '').trim().replace(/\/+$/, '').replace(/^https?:\/\/compsuo-api(?:-xiby|-f1vl)?\.onrender\.com(?=\/|$)/i, 'https://compsuo-api.onrender.com');
   if (location.protocol !== 'https:' || !/^http:\/\//i.test(clean)) return clean;
   const host = clean.slice(7).split(/[/:?#]/, 1)[0].toLowerCase();
   return ['localhost', '127.0.0.1'].includes(host) ? clean : `https://${clean.slice(7)}`;
@@ -298,6 +314,6 @@ renderDashboard = function(){pwOldRenderDashboard();if(PW_LIVE){$('#kpiCompetito
 renderAll = function(){pwOldRenderAll();if(PW_LIVE){const productNote=$('#page-products .card-head p');if(productNote)productNote.textContent='Product-level pricing requires monitored URLs; manually entered catalogue items are not live source data.';const notice=$('#page-settings .notice');if(notice)notice.textContent='Backend connected for competitors, invoices, and alerts. Authentication/workspace isolation is not yet implemented; do not expose this deployment to multiple users or sensitive business data.';}localizeDashboard().catch(error=>{$('#localeStatus').textContent+=` Translation unavailable; some text remains in English. ${error.message}`})};
 </script>
 <script src="frontend/region-preferences.js?v=1"></script>
-<script src="frontend/live-mode.js?v=15m-5"></script>
+<script src="frontend/live-mode.js?v=15m-7"></script>
 </body>
 </html>

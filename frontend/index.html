@@ -17,7 +17,7 @@
 .brand-logo{display:block;width:190px;height:auto}
 </style>
 <link rel="icon" type="image/png" href="assets/compsuo-logo.png">
-<link rel="stylesheet" href="compsuo-theme.css?v=competitor-watch-1">
+<link rel="stylesheet" href="compsuo-theme.css?v=competitor-watch-2">
 </head>
 <body>
 <div class="app">
@@ -26,6 +26,7 @@
   <nav class="nav" id="nav">
     <button class="active" data-page="dashboard"><span class="ico">⌂</span>Dashboard</button>
     <button data-page="competitors"><span class="ico">⌕</span>Competitor Price Watch</button>
+    <button data-page="profitloss"><span class="ico">∑</span>Profit &amp; Loss Monitor</button>
     <button data-page="invoices"><span class="ico">▤</span>Supplier Invoices</button>
     <button data-page="alerts"><span class="ico">♧</span>Alerts <span id="alertBadge" style="margin-left:auto;background:#ed5558;border-radius:20px;padding:2px 7px;font-size:10px">6</span></button>
     <button data-page="negotiations"><span class="ico">✉</span>Negotiations</button>
@@ -66,21 +67,77 @@
   </div>
   <div class="card briefing"><h2>✦ Business Intelligence Briefing <span style="color:var(--muted);font-size:11px;font-weight:400;margin-left:8px">Your daily summary · Workspace insights</span></h2><div class="grid briefing-grid"><div class="brief"><span class="alert-icon" style="background:#ffeaeb;color:#d94b52">↑</span><div><b>Supplier costs increased</b><p class="briefing-copy"></p></div></div><div class="brief"><span class="alert-icon">⌕</span><div><b>Competitor changed pricing</b><p class="briefing-copy"></p></div></div><div class="brief"><span class="alert-icon" style="background:#dcf8eb;color:#059b70">✦</span><div><b>Potential savings identified</b><p>Supplier B may offer lower flour costs.</p></div></div><div class="brief"><span class="alert-icon" style="background:#f0eaff;color:#8057ee">✉</span><div><b>Negotiation opportunity</b><p>A supplier price-review email is ready to draft.</p></div></div></div></div>
 </section>
+<section class="page" id="page-profitloss">
+  <div class="pagehead">
+    <div><h1>Profit &amp; Loss Monitor</h1><p>Review profitability from records you enter. This workspace does not load sample earnings.</p></div>
+  </div>
+  <div class="notice">Records are saved in this browser only. Marketplace type does not import marketplace earnings, and this monitor is not accounting or tax advice.</div>
+  <section class="card pwm-workspace">
+    <div class="card-head"><div><h2>Record a reporting period</h2><p>Enter actual figures for one company, business or marketplace account and currency.</p></div></div>
+    <form id="pwmForm" class="pwm-form">
+      <div class="field"><label for="pwmEntityType">Entity type</label><select id="pwmEntityType" required><option value="Business">Business</option><option value="Amazon">Amazon</option><option value="Jumia">Jumia</option><option value="Other marketplace">Other marketplace</option><option value="Public company">Public company</option></select></div>
+      <div class="field"><label for="pwmEntityName">Company / business name</label><input id="pwmEntityName" maxlength="160" placeholder="Enter the entity name" required></div>
+      <div class="field"><label for="pwmPeriod">Reporting period</label><input id="pwmPeriod" type="month" required></div>
+      <div class="field"><label for="pwmCurrency">Currency code</label><input id="pwmCurrency" value="USD" maxlength="3" pattern="[A-Za-z]{3}" title="Enter a three-letter currency code, such as USD or NGN" required></div>
+      <div class="field"><label for="pwmRevenue">Net sales / revenue</label><input id="pwmRevenue" type="number" min="0" step="any" inputmode="decimal" required></div>
+      <div class="field"><label for="pwmCogs">Cost of goods sold (COGS)</label><input id="pwmCogs" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmFees">Payment / marketplace fees</label><input id="pwmFees" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmShipping">Shipping / fulfilment</label><input id="pwmShipping" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmAds">Advertising</label><input id="pwmAds" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmPayroll">Payroll</label><input id="pwmPayroll" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmRent">Rent / utilities</label><input id="pwmRent" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmOther">Other operating costs</label><input id="pwmOther" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmInterest">Interest / financing</label><input id="pwmInterest" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="field"><label for="pwmTax">Tax provision</label><input id="pwmTax" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="pwm-form-actions"><button class="btn primary" type="submit">Save period</button><button class="btn" type="reset">Clear form</button><span id="pwmStatus" role="status" aria-live="polite"></span></div>
+    </form>
+  </section>
+  <div id="pwmMetrics" class="grid pwm-metrics" aria-live="polite"></div>
+  <div class="grid pwm-analysis">
+    <section class="card pwm-panel"><div class="card-head"><div><h2>Profitability review</h2><p id="pwmAssessmentContext">Add a record to see calculations.</p></div></div><div id="pwmAssessment" class="pwm-assessment">No financial records have been added.</div><div id="pwmBreakEven" class="pwm-break-even"></div><p class="pwm-definition">Gross profit = sales − COGS. Operating profit estimate subtracts operating costs; net profit estimate then subtracts interest and tax. Break-even revenue is directional and assumes the recorded cost structure stays stable.</p></section>
+    <section class="card pwm-panel"><div class="card-head"><div><h2>Sales &amp; net profit trend</h2><p id="pwmChartContext">Comparisons use one entity and currency only.</p></div></div><div id="pwmChart" class="pwm-chart"><div class="empty">No records to chart.</div></div><div class="pwm-legend"><span><i class="pwm-sales-key"></i>Net sales</span><span><i class="pwm-profit-key"></i>Net profit estimate</span></div></section>
+  </div>
+  <section class="card pwm-panel">
+    <div class="card-head"><div><h2>Period comparison</h2><p id="pwmComparisonContext">Add records for the same entity and currency to compare periods.</p></div><div class="head-actions"><button id="pwmExportCsv" class="btn" type="button">Export CSV</button><button id="pwmExportJson" class="btn" type="button">Download JSON backup</button></div></div>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Period</th><th>Net sales</th><th>Gross profit</th><th>Operating profit est.</th><th>Net profit est.</th><th>Net margin</th><th>Change in net profit</th></tr></thead><tbody id="pwmComparisonRows"></tbody></table></div>
+  </section>
+  <section class="card pwm-panel pwm-records">
+    <div class="card-head"><div><h2>Saved records</h2><p id="pwmRecordCount">0 records</p></div></div>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Period / entity</th><th>Sales</th><th>COGS</th><th>Fees &amp; operating costs</th><th>Interest / tax</th><th>Net profit est.</th><th></th></tr></thead><tbody id="pwmRecordRows"><tr><td colspan="7" class="empty">No records yet. Enter your figures above to get started.</td></tr></tbody></table></div>
+  </section>
+</section>
 <section class="page" id="page-competitors">
-  <div class="pagehead"><div><h1>Competitor Price Watch</h1><p>Live public-price observations, evidence, and decision support for your monitored products.</p></div><div class="head-actions"><button class="btn" id="pwRefreshCompetitors" type="button">↻ Refresh data</button><button class="btn primary" data-action="addCompetitor">＋ Add competitor</button></div></div>
-  <div class="pw-watch-brief card" aria-live="polite">
-    <div><span class="pw-eyebrow">MARKET BRIEF · LIVE WORKSPACE DATA</span><h2 id="pwWatchBriefTitle">Loading monitored prices…</h2><p id="pwWatchBriefText">Waiting for the saved competitor records and scan results.</p></div>
-    <div class="pw-brief-meta"><span class="tag blue" id="pwWatchLiveState">Connecting</span><small id="pwWatchUpdatedAt">Price comparisons require matching currencies.</small></div>
+  <div class="pagehead"><div><h1>Competitor Price Watch · Decision Engine</h1><p>One live view for market prices, evidence, and the next action to review.</p></div><div class="head-actions"><button class="btn" id="pwRefreshCompetitors" type="button">↻ Refresh live data</button><button class="btn primary" data-action="addCompetitor">＋ Add price monitor</button></div></div>
+  <section class="pw-morning-brief card" aria-live="polite">
+    <div class="pw-morning-mark" aria-hidden="true"></div>
+    <div class="pw-morning-copy"><span class="pw-eyebrow">MORNING BRIEFING · <span id="pwMorningDate">LIVE WORKSPACE</span></span><h2 id="pwMorningGreeting">Decision Engine is loading…</h2><p id="pwMorningPriority">Loading live competitor observations.</p><small id="pwMorningFollowup">Price gaps are comparisons only; profit impact requires verified cost and sales data.</small></div>
+    <button class="link" id="pwViewActions" type="button">View all actions →</button>
+  </section>
+  <div class="grid pw-engine-kpis" aria-label="Decision Engine metrics">
+    <div class="card pw-engine-kpi"><small>Profit at risk</small><strong id="pwProfitRisk">—</strong><span id="pwProfitRiskNote">Needs unit cost and sales volume</span></div>
+    <div class="card pw-engine-kpi"><small>Recoverable</small><strong id="pwRecoverable">—</strong><span id="pwRecoverableNote">No verified outcomes recorded</span></div>
+    <div class="card pw-engine-kpi"><small>Price gap</small><strong id="pwPriceGap">—</strong><span id="pwPriceGapNote">No comparable live prices yet</span></div>
+    <div class="card pw-engine-kpi"><small>Profit Twin Score</small><strong id="pwTwinScore">Not scored</strong><span id="pwTwinScoreNote">Needs costs, demand, and outcomes</span></div>
   </div>
-  <div class="grid pw-watch-metrics" aria-label="Competitor price summary">
-    <div class="card pw-watch-metric"><small>Monitored URLs</small><strong id="pwWatchTracked">—</strong><span>Saved in this workspace</span></div>
-    <div class="card pw-watch-metric"><small>Prices observed</small><strong id="pwWatchObserved">—</strong><span>Recorded website scans</span></div>
-    <div class="card pw-watch-metric"><small>Below your reference</small><strong id="pwWatchLower">—</strong><span>Comparable currency only</span></div>
-    <div class="card pw-watch-metric"><small>Need a first scan</small><strong id="pwWatchUnscanned">—</strong><span>No saved public price yet</span></div>
+  <div class="pw-quick-actions" aria-label="Decision Engine quick actions">
+    <button class="btn primary" id="pwCheckPrices" type="button">Check My Prices</button>
+    <button class="btn success" data-action="addCompetitor" type="button">Add Price — URL / Manual</button>
+    <button class="btn pw-ask-action" id="pwAskEngine" type="button">Ask Decision Engine — Chat / Voice</button>
+    <button class="btn pw-export-action" id="pwExportCompetitors" type="button">Export / Share Report</button>
+    <span id="pwEngineStatus" role="status" aria-live="polite"></span>
   </div>
-  <div class="notice">A website scan is an AI-extracted observation from the public URL you supplied, not a verified market quote. Check the source, product match, pack size, tax, and delivery before acting. Price gaps are not profit estimates; cost and demand data are not connected here.</div>
-  <div class="card pw-watch-actions"><div class="card-head"><div><h2>Action center</h2><p>Review the largest observed price gaps. Nothing changes your prices automatically.</p></div><span class="tag" id="pwActionCount">0 observations</span></div><div class="pw-action-list" id="pwActionCards"><div class="empty">Loading saved observations…</div></div></div>
-  <div class="card full-card pw-watch-table-card"><div class="card-head"><div><h2>Market decision table</h2><p>Compare your reference with the latest saved public price and its evidence.</p></div><span class="tag blue" id="competitorCount">0 tracked items</span></div><div class="filters"><input id="competitorSearch" placeholder="Search product, service, competitor…" aria-label="Search monitored competitors"><select id="competitorFilter" aria-label="Filter by price position"><option value="all">All price positions</option><option value="lower">Competitor cheaper</option><option value="higher">Competitor more expensive</option><option value="same">Similar price</option><option value="unobserved">Not scanned</option></select></div><div class="table-wrap"><table class="table pw-watch-table"><thead><tr><th>Product / service</th><th>Your reference</th><th>Observed price</th><th>Market position</th><th>Price gap</th><th>Observed behaviour</th><th>Trust & freshness</th><th>Next action</th></tr></thead><tbody id="competitorRows"></tbody></table></div></div>
+  <div class="card full-card pw-engine-table-card"><div class="card-head"><div><h2>Decision Table · Global · Auditable</h2><p>Each recommendation is based on a saved observation; no price is changed automatically.</p></div><span class="tag blue" id="competitorCount">0 tracked items</span></div><div class="filters"><input id="competitorSearch" placeholder="Search product, service, competitor…" aria-label="Search monitored competitors"><select id="competitorFilter" aria-label="Filter by price position"><option value="all">All price positions</option><option value="lower">Competitor cheaper</option><option value="higher">You are cheaper</option><option value="same">Similar price</option><option value="unobserved">Not scanned</option><option value="uncomparable">Currency differs</option></select><select id="competitorEvidenceFilter" aria-label="Filter by evidence freshness"><option value="all">All evidence freshness</option><option value="fresh">Fresh · within 24 hours</option><option value="recent">Recent · within 7 days</option><option value="stale">Stale · older than 7 days</option><option value="missing">Not verified</option></select></div><div class="table-wrap"><table class="table pw-engine-table"><thead><tr><th>Product · Location · SKU / GTIN</th><th>Your price</th><th>Market price</th><th>Position</th><th>Profit at risk</th><th>Behaviour · Trust · Timing</th><th>Recommended action</th></tr></thead><tbody id="competitorRows"></tbody></table></div></div>
+  <section class="pw-twin-panel" aria-live="polite"><div><span class="pw-eyebrow">PROFIT TWIN · SMART COACH · TIMING ENGINE</span><h2>Decision Engine coaching</h2><p id="pwCoachSummary">Waiting for live competitor data.</p></div><div class="pw-twin-badges"><span id="pwCoachScore">Twin score: not scored</span><span id="pwCoachTiming">Timing: unavailable</span><span>Coach active · evidence required</span></div></section>
+  <section class="card pw-action-center"><div class="card-head"><div><h2>Action Center <span id="pwActionProduct"></span></h2><p id="pwActionSubtitle">Review observed options; no automatic price or supplier changes.</p></div><span class="tag blue" id="pwActionConfidence">Evidence-led · no profit estimate</span></div><p class="pw-action-why" id="pwActionWhy">A live comparison will appear when monitored prices are available.</p><div class="pw-option-grid" id="pwDecisionOptions"><div class="empty pw-action-empty">No decision options until a comparable price is observed.</div></div></section>
+  <section class="card pw-decision-review" aria-live="polite"><div class="card-head"><div><h2>Evidence-aware decision review</h2><p>Heuristic evidence readiness, not a probability or an automatic pricing instruction.</p></div><button class="btn small" id="pwRefreshDecisionReview" type="button">Refresh review</button></div><div class="pw-review-metrics"><div><small>Evidence readiness</small><strong id="pwReviewReadiness">—</strong><span id="pwReviewReadinessLabel">Waiting for observations</span></div><div><small>Market movement</small><strong id="pwReviewMovement">Not assessed</strong><span id="pwReviewMovementDetail">Needs two dated observations from one source</span></div><div><small>Matching sources</small><strong id="pwReviewSources">0</strong><span id="pwReviewSourceDetail">Same product and currency group</span></div><div><small>Profit scenario</small><strong id="pwReviewScenario">Unavailable</strong><span id="pwReviewScenarioDetail">No profit simulator is connected</span></div></div><div class="pw-review-guidance"><b id="pwReviewPath">Hold &amp; verify</b><p id="pwReviewGuidance">Confirm product equivalence, currency, evidence date, and landed cost before considering a price change.</p></div><div class="pw-review-paths"><article><b>Hold / verify</b><span>Check item, unit, location, currency, promotion, and source date.</span></article><article><b>Protect margin</b><span>Confirm unit cost, fees, fulfilment, and a minimum margin before discounting.</span></article><article><b>Controlled test</b><span>If evidence is comparable, consider a small, reversible price or offer test; review its result.</span></article><article><b>Targeted offer / bundle</b><span>Prefer a focused segment or bundle over an unverified, broad price cut.</span></article></div></section>
+  <div class="grid pw-engine-intel">
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>GLOBAL PRICE GAP MAP</span><span class="tag blue" id="pwMapCoverage">No location data</span></div><h3>Location coverage</h3><div id="pwMapSummary" class="pw-intel-content">Exact micro-location prices and your shop location are not connected.</div><div id="pwMapSources" class="pw-map-sources"></div></section>
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>BEHAVIOUR INTELLIGENCE</span><span class="tag" id="pwBehaviorCoverage">Learning</span></div><h3>Observed price activity</h3><div id="pwBehaviorSummary" class="pw-intel-content">Price patterns will appear after multiple dated scans.</div><small>Copycat and weekend patterns need your own price-change history.</small></section>
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>COMPLIANCE + TRUST</span><span class="tag" id="pwTrustCoverage">No scans</span></div><h3>Evidence and freshness</h3><div id="pwTrustSummary" class="pw-intel-content">Trust score is not calculated. Review each source and scan time.</div><small>Fresh ≤24h · Recent ≤7d · Stale &gt;7d · Not verified</small></section>
+    <section class="card pw-intel-card"><div class="pw-intel-heading"><span>ADD IN 30 SECONDS</span><span class="tag blue">URL monitor</span></div><h3>Capture a public price</h3><div class="pw-capture-modes"><span>Snap · unavailable</span><span>Voice · unavailable</span><span>Barcode · unavailable</span></div><div class="pw-intel-content">Photo, speech, and barcode capture need backend support. Add a public product URL and reference price now.</div><button class="btn small" type="button" data-action="addCompetitor">Add URL monitor</button></section>
+  </div>
+  <section class="card pw-template-strip"><div><h2>Industry Templates · One Engine, Every Industry</h2><p>URL-based competitor monitoring can be used across public product and service pages.</p></div><div class="pw-template-tags"><span>Retail</span><span>Pharmacy</span><span>Bakery</span><span>Factory</span><span>Chain</span><span>Distributor</span></div></section>
+  <footer class="pw-engine-footer"><b>PROFITWATCH DECISION ENGINE · LIVE MARKET LAYER</b><span>Cost Truth · Market Truth · Behaviour · Trust · Profit Simulation · Action</span><small>Market observations are live when saved. Cost, sales, crowd, and outcome data are not connected unless explicitly shown.</small></footer>
 </section>
 <section class="page" id="page-invoices">
   <div class="pagehead"><div><h1>Supplier Invoices</h1><p>Upload invoices and track supplier prices over time.</p></div><div class="head-actions"><button class="btn primary" data-action="upload">＋ Upload invoice</button></div></div>
@@ -341,6 +398,7 @@ renderDashboard = function(){pwOldRenderDashboard();if(PW_LIVE){$('#kpiCompetito
 renderAll = function(){pwOldRenderAll();if(PW_LIVE){const productNote=$('#page-products .card-head p');if(productNote)productNote.textContent='Product-level pricing requires monitored URLs; manually entered catalogue items are not live source data.';const notice=$('#page-settings .notice');if(notice)notice.textContent='Backend connected for competitors, invoices, and alerts. Authentication/workspace isolation is not yet implemented; do not expose this deployment to multiple users or sensitive business data.';}localizeDashboard().catch(error=>{$('#localeStatus').textContent+=` Translation unavailable; some text remains in English. ${error.message}`})};
 </script>
 <script src="region-preferences.js?v=1"></script>
-<script src="live-mode.js?v=15m-5"></script>
+<script src="live-mode.js?v=15m-7"></script>
+<script src="profit-loss.js?v=1"></script>
 </body>
 </html>
