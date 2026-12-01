@@ -43,6 +43,11 @@
   let quickBooksData = null;
   let quickBooksItems = [];
   let competitorHistory = new Map();
+  let profitWatchDecisions = new Map();
+  let profitWatchActions = [];
+  let profitWatchLayerError = '';
+  let selectedProfitCompetitorId = '';
+  let selectedInvoiceCostCandidate = null;
   let providerHealth = null;
   let lastClientRefreshAt = 0;
   let clientRefreshInProgress = false;
@@ -295,6 +300,21 @@
     lastClientRefreshAt = Date.now();
   }
 
+  async function loadProfitWatchLayers() {
+    const [decisionsResult, actionsResult] = await Promise.all([
+      pwApi('/api/profitwatch/decisions').then(data => ({ data })).catch(error => ({ error })),
+      pwApi('/api/profitwatch/actions').then(data => ({ data })).catch(error => ({ error })),
+    ]);
+    profitWatchLayerError = [decisionsResult.error, actionsResult.error]
+      .filter(Boolean)
+      .map(error => error.message)
+      .join(' · ');
+    profitWatchDecisions = new Map(
+      (decisionsResult.data?.items || []).map(item => [Number(item.competitor_id), item]),
+    );
+    profitWatchActions = actionsResult.data?.actions || [];
+  }
+
   pwLoadLiveData = async function () {
     const [, status, health] = await Promise.all([
       backendLoadLiveData(),
@@ -316,6 +336,7 @@
       }
     }));
     competitorHistory = new Map(historyResults);
+    await loadProfitWatchLayers();
     renderAll();
   };
 
@@ -384,6 +405,191 @@
     }, 0);
   };
 
+  function profitWatchInvoiceCandidate(item) {
+    if (!item) return null;
+    const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const productName = normalize(item.item);
+    const itemCurrency = String(item.currency || '').toUpperCase();
+    for (const invoice of invoices) {
+      const invoiceCurrency = String(invoice.currency || '').toUpperCase();
+      for (const line of invoice.lineItems || []) {
+        if (normalize(line.description) !== productName) continue;
+        const currency = String(line.currency || invoiceCurrency).toUpperCase();
+        if (!itemCurrency || currency !== itemCurrency) continue;
+        const quantity = Number(line.quantity);
+        const explicitUnitPrice = line.unit_price !== null
+          && line.unit_price !== undefined
+          && String(line.unit_price).trim() !== '';
+        const totalInput = line.line_total ?? line.amount;
+        const hasLineTotal = totalInput !== null
+          && totalInput !== undefined
+          && String(totalInput).trim() !== '';
+        const lineTotal = Number(totalInput);
+        const unitPrice = explicitUnitPrice
+          ? Number(line.unit_price)
+          : hasLineTotal && Number.isFinite(quantity) && quantity > 0 && Number.isFinite(lineTotal)
+            ? lineTotal / quantity
+            : NaN;
+        if (!Number.isFinite(unitPrice) || unitPrice < 0) continue;
+        const reference = `${invoice.supplier || 'Supplier'} · ${invoice.file || 'Invoice'} · ${invoice.date || 'Date unavailable'}`.slice(0, 200);
+        return { unitPrice, currency, reference };
+      }
+    }
+    return null;
+  }
+
+  function renderProfitWatchActionLog() {
+    const container = $('#pwActionLog');
+    if (!container) return;
+    $('#pwActionLogCount').textContent = `${profitWatchActions.length} review${profitWatchActions.length === 1 ? '' : 's'}`;
+    if (profitWatchLayerError && !profitWatchActions.length) {
+      container.innerHTML = `<div class="empty">Action log unavailable: ${esc(profitWatchLayerError)}</div>`;
+      return;
+    }
+    container.innerHTML = profitWatchActions.slice(0, 8).map(action => `
+      <div class="mini-row">
+        <div class="mini-info"><b>${esc(action.item)} · ${esc(action.competitor)} · ${esc(action.action_code.replace(/_/g, ' '))}</b>
+          <small>${esc(action.note)} · Logged by ${esc(action.actor)} · ${esc(pwFmtDate(action.created_at))}${action.scenario_price !== null && action.scenario_price !== undefined ? ` · Scenario ${watchMoney(action.scenario_price, action.currency)}` : ''}</small>
+        </div>
+      </div>`).join('') || '<div class="empty">No action reviews recorded.</div>';
+  }
+
+  function renderProfitWorkbench(forceSelection = false) {
+    const select = $('#pwProfileCompetitor');
+    if (!select) return;
+    const previousSelection = select.value || selectedProfitCompetitorId;
+    select.innerHTML = `<option value="">Select a monitored item</option>${competitors.map(item =>
+      `<option value="${esc(item.id)}">${esc(item.item)} · ${esc(item.competitor)} (${esc(item.currency)})</option>`,
+    ).join('')}`;
+    const selectedItem = competitors.find(item => String(item.id) === String(previousSelection)) || competitors[0] || null;
+    const selectedId = selectedItem ? String(selectedItem.id) : '';
+    const selectionChanged = forceSelection || selectedProfitCompetitorId !== selectedId;
+    selectedProfitCompetitorId = selectedId;
+    select.value = selectedId;
+
+    const decision = selectedItem ? profitWatchDecisions.get(Number(selectedItem.id)) : null;
+    const profile = decision?.profile || null;
+    const canWrite = Boolean(PW_LIVE && currentUser && currentUser.role !== 'viewer' && selectedItem);
+    const costFields = ['pwUnitCost', 'pwMonthlyUnits', 'pwMinimumMargin', 'pwSourceReference'];
+    costFields.forEach(id => { $(`#${id}`).disabled = !canWrite; });
+    $('#pwSaveCostProfile').disabled = !canWrite;
+    $('#pwRunSimulation').disabled = !canWrite;
+    $('#pwScenarioPrice').disabled = !selectedItem;
+    $('#pwUseMarketPrice').disabled = !selectedItem || !decision?.market
+      || decision.market.currency.toUpperCase() !== selectedItem.currency.toUpperCase();
+    $('#pwScenarioCurrency').textContent = selectedItem ? `· ${selectedItem.currency}` : '';
+    $('#pwCostTruthState').textContent = profile
+      ? `Saved · ${pwFmtDate(profile.updated_at)}`
+      : selectedItem ? 'No cost profile' : 'No monitored item';
+    $('#pwCostTruthState').className = `tag ${profile ? '' : 'blue'}`;
+    $('#pwCostStatus').textContent = !selectedItem
+      ? 'Add a monitored item before recording its cost and monthly volume.'
+      : currentUser?.role === 'viewer'
+        ? 'Viewer access is read-only. Ask an editor or administrator to record cost truth.'
+        : profitWatchLayerError
+          ? `Decision layer API unavailable: ${profitWatchLayerError}`
+          : 'Amounts use the monitored item’s reference currency. Add the source and period used for cost and volume.';
+
+    if (selectionChanged) {
+      $('#pwUnitCost').value = profile?.unit_cost ?? '';
+      $('#pwMonthlyUnits').value = profile?.monthly_units ?? '';
+      $('#pwMinimumMargin').value = profile?.minimum_margin_percent ?? '';
+      $('#pwSourceReference').value = profile?.source_reference ?? '';
+      const market = decision?.market;
+      $('#pwScenarioPrice').value = market
+        && market.currency.toUpperCase() === selectedItem?.currency.toUpperCase()
+        ? market.price
+        : '';
+      $('#pwSimulationResults').textContent = profile
+        ? `Cost profile loaded from ${profile.source_reference}. Enter a positive scenario price or use a currency-matched market observation.`
+        : 'Save a source-backed unit cost, monthly volume, and minimum margin before simulating a price.';
+    }
+
+    selectedInvoiceCostCandidate = profitWatchInvoiceCandidate(selectedItem);
+    const candidateBox = $('#pwInvoiceCostCandidate');
+    if (candidateBox) {
+      candidateBox.hidden = !selectedInvoiceCostCandidate;
+      candidateBox.innerHTML = selectedInvoiceCostCandidate
+        ? `<span>Possible exact-name invoice match: ${watchMoney(selectedInvoiceCostCandidate.unitPrice, selectedInvoiceCostCandidate.currency)} · ${esc(selectedInvoiceCostCandidate.reference)}. Review the original before using it.</span><button class="btn small" id="pwUseInvoiceCost" type="button" ${canWrite ? '' : 'disabled'}>Use as cost candidate</button>`
+        : '';
+      $('#pwUseInvoiceCost')?.addEventListener('click', () => {
+        if (!selectedInvoiceCostCandidate) return;
+        $('#pwUnitCost').value = String(selectedInvoiceCostCandidate.unitPrice);
+        $('#pwSourceReference').value = selectedInvoiceCostCandidate.reference;
+        $('#pwCostStatus').textContent = 'Invoice match copied as a candidate. Verify the source and enter the monthly volume before saving.';
+      });
+    }
+    renderProfitWatchActionLog();
+  }
+
+  async function saveProfitWatchProfile() {
+    const competitorId = Number($('#pwProfileCompetitor').value);
+    const unitCostInput = $('#pwUnitCost').value.trim();
+    const monthlyUnitsInput = $('#pwMonthlyUnits').value.trim();
+    const minimumMarginInput = $('#pwMinimumMargin').value.trim();
+    const unitCost = Number(unitCostInput);
+    const monthlyUnits = Number(monthlyUnitsInput);
+    const minimumMargin = Number(minimumMarginInput);
+    const sourceReference = $('#pwSourceReference').value.trim();
+    if (!competitorId || !unitCostInput || !monthlyUnitsInput || !minimumMarginInput
+      || !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 1000000000
+      || !Number.isFinite(monthlyUnits) || monthlyUnits < 0
+      || monthlyUnits > 1000000000
+      || !Number.isFinite(minimumMargin) || minimumMargin < 0 || minimumMargin >= 100
+      || sourceReference.length < 3) {
+      throw new Error('Enter a non-negative unit cost and monthly volume, a margin from 0 to under 100%, and a source reference.');
+    }
+    await pwApi(`/api/profitwatch/profiles/${competitorId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        unit_cost: unitCost,
+        monthly_units: monthlyUnits,
+        minimum_margin_percent: minimumMargin,
+        source_reference: sourceReference,
+      }),
+    });
+    return competitorId;
+  }
+
+  function renderProfitWatchSimulation(simulation) {
+    const change = Number(simulation.monthly_contribution_change);
+    const sign = change > 0 ? '+' : '';
+    $('#pwSimulationResults').textContent = `At ${watchMoney(simulation.scenario_price, simulation.currency)}, estimated monthly contribution is ${watchMoney(simulation.scenario_monthly_contribution, simulation.currency)} (${sign}${watchMoney(change, simulation.currency)} versus the ${watchMoney(simulation.reference_price, simulation.currency)} reference at ${simulation.monthly_units} units/month). Gross margin: ${simulation.scenario_gross_margin_percent.toFixed(2)}%; minimum: ${simulation.minimum_margin_percent.toFixed(2)}%; price floor: ${watchMoney(simulation.minimum_price_for_margin, simulation.currency)}. ${simulation.meets_minimum_margin ? 'Meets' : 'Below'} the saved margin floor. ${simulation.assumption}`;
+  }
+
+  async function recordProfitWatchAction(competitorId, button) {
+    const decision = profitWatchDecisions.get(Number(competitorId));
+    const recommendation = decision?.recommendation;
+    if (!recommendation) {
+      toast('No current recommendation is available to review.');
+      return;
+    }
+    const previousLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Logging…';
+    try {
+      await pwApi('/api/profitwatch/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          competitor_id: Number(competitorId),
+          action_code: recommendation.code,
+          note: `Reviewed; no price change applied. ${recommendation.label}: ${recommendation.reason}`.slice(0, 500),
+          scenario_price: recommendation.scenario_price ?? null,
+        }),
+      });
+      await loadProfitWatchLayers();
+      renderLiveCompetitors();
+      toast('Recommendation review logged. No market price was changed.');
+    } catch (error) {
+      toast(`Could not log recommendation review: ${error.message}`);
+    } finally {
+      button.disabled = false;
+      button.textContent = previousLabel;
+    }
+  }
+
   function renderDecisionReview() {
     const readiness = $('#pwReviewReadiness');
     if (!readiness) return;
@@ -439,8 +645,15 @@
     $('#pwReviewSourceDetail').textContent = matching.length
       ? `For ${matching[0].item} · same currency`
       : 'No matching product and currency group';
-    $('#pwReviewScenario').textContent = 'Unavailable';
-    $('#pwReviewScenarioDetail').textContent = 'No profit simulator scenario is connected; costs and sales are not available here.';
+    const savedSimulation = matching
+      .map(item => profitWatchDecisions.get(Number(item.id))?.market_price_simulation)
+      .find(Boolean);
+    $('#pwReviewScenario').textContent = savedSimulation
+      ? `${savedSimulation.monthly_contribution_change > 0 ? '+' : ''}${watchMoney(savedSimulation.monthly_contribution_change, savedSimulation.currency)} / mo`
+      : 'Not ready';
+    $('#pwReviewScenarioDetail').textContent = savedSimulation
+      ? `At market price · fixed ${savedSimulation.monthly_units} units/month · demand response excluded`
+      : 'Add source-backed cost and monthly units, then use a same-currency market price.';
 
     let path = 'Hold & verify';
     let guidance = 'Confirm product equivalence, currency, evidence date, and landed cost before considering a price change.';
@@ -480,6 +693,7 @@
       const hasPrice = watchHasPrice(item);
       const comparable = watchPosition(item) !== 'uncomparable' && hasPrice;
       const history = competitorHistory.get(item.id);
+      const layer = profitWatchDecisions.get(Number(item.id));
       const changeCount = watchRecentChanges(item);
       const freshness = watchFreshness(item);
       const freshnessLabel = freshness === 'fresh' ? 'Fresh' : freshness === 'recent' ? 'Recent' : freshness === 'stale' ? 'Stale' : 'Not verified';
@@ -497,15 +711,36 @@
       const gapLabel = comparable
         ? `${gapAmount > 0 ? '+' : ''}${watchMoney(gapAmount, item.currency)} · ${(watchGap(item) * 100 > 0 ? '+' : '') + (watchGap(item) * 100).toFixed(1)}% vs your price`
         : '';
+      const behaviorData = layer?.behavior;
+      const directionLabel = behaviorData?.direction === 'up' ? 'up'
+        : behaviorData?.direction === 'down' ? 'down'
+          : behaviorData?.direction === 'stable' ? 'stable'
+            : 'insufficient history';
+      const movementLabel = behaviorData?.movement_percent === null || behaviorData?.movement_percent === undefined
+        ? ''
+        : ` · ${behaviorData.movement_percent > 0 ? '+' : ''}${behaviorData.movement_percent}%`;
+      const trust = layer?.trust;
+      const trustLabel = trust?.score === null || trust?.score === undefined
+        ? 'Trust unscored'
+        : `Evidence ${trust.score}/100 · ${trust.label}`;
+      const simulation = layer?.market_price_simulation;
+      const scenarioChange = simulation
+        ? `${simulation.monthly_contribution_change > 0 ? '+' : ''}${watchMoney(simulation.monthly_contribution_change, simulation.currency)} / mo`
+        : '—';
+      const scenarioBasis = simulation
+        ? `At market price · fixed ${simulation.monthly_units} units/month`
+        : layer?.profile ? 'No same-currency market price' : 'Needs cost + volume profile';
+      const recommendation = layer?.recommendation;
+      const canLogAction = Boolean(PW_LIVE && currentUser && currentUser.role !== 'viewer' && recommendation);
       return `
         <tr>
           <td><b>${esc(item.item)}</b><small>${esc(item.industry || 'General business')} · ${esc(item.competitor)}</small><small>${locationLabel} · SKU / GTIN not captured</small></td>
           <td>${watchMoney(item.mine, item.currency)}<small>${esc(item.currency)}</small></td>
           <td>${hasPrice ? watchMoney(item.lastPrice, priceCurrency) : '—'}<small>${hasPrice ? esc(priceCurrency) : esc(item.checked || 'Not scanned')}</small></td>
           <td>${tag(watchPositionLabel(position), positionClass)}${gapLabel ? `<small>${gapLabel}</small>` : ''}</td>
-          <td title="Needs verified unit cost and sales volume">—<small>Needs cost + units</small></td>
-          <td title="${esc(history?.error || '')}">${esc(behavior)}<small>${tag(freshnessLabel, freshnessClass)} · ${esc(item.checked || 'No scan time')}</small><small>${evidenceContext}</small></td>
-          <td>${sourceUrl ? `<a class="pw-evidence-link" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Review source ↗</a><br>` : ''}<button class="btn small" type="button" data-scan-competitor="${item.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>${hasPrice ? 'Verify now' : 'Run first scan'}</button>${evidence}</td>
+          <td title="${esc(simulation?.assumption || 'Save a source-backed cost and monthly volume to calculate a fixed-volume scenario.')}">${esc(scenarioChange)}<small>${esc(scenarioBasis)}</small></td>
+          <td title="${esc(`${behaviorData?.basis || history?.error || ''} ${trust?.basis || ''}`.trim())}">${esc(behavior)}<small>${esc(directionLabel)}${esc(movementLabel)} · ${behaviorData?.observations_30d ?? 0} scans in 30d</small><small>${tag(freshnessLabel, freshnessClass)} · ${esc(item.checked || 'No scan time')}</small><small>${esc(trustLabel)} · ${esc(evidenceContext)}</small></td>
+          <td><div class="pw-table-recommendation"><b>${esc(recommendation?.label || 'Waiting for evidence')}</b><small>${esc(recommendation?.reason || 'Run a market scan to generate a reviewable next step.')}</small></div>${canLogAction ? `<button class="btn small" type="button" data-record-action="${item.id}">Log review</button>` : ''}${sourceUrl ? `<a class="pw-evidence-link" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Review source ↗</a><br>` : ''}<button class="btn small" type="button" data-scan-competitor="${item.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>${hasPrice ? 'Verify now' : 'Run first scan'}</button>${evidence}</td>
         </tr>`;
     }).join('') || '<tr><td colspan="7" class="empty">No monitored competitors match this filter.</td></tr>';
     const count = $('#competitorCount');
@@ -526,6 +761,7 @@
     const priority = lowerItems
       .sort((left, right) => watchGap(left) - watchGap(right))[0]
       || comparable.slice().sort((left, right) => Math.abs(watchGap(right)) - Math.abs(watchGap(left)))[0];
+    const actionItem = priority || competitors[0] || null;
     const dateText = new Intl.DateTimeFormat(selectedLocale, {
       weekday: 'short',
       day: 'numeric',
@@ -541,27 +777,46 @@
       : unscanned.length
         ? `Priority 1: Scan ${unscanned[0].item} at ${unscanned[0].competitor}; no saved public price is available yet.`
         : 'No comparable saved competitor price needs review.';
-    $('#pwMorningFollowup').textContent = 'Price position is not profit exposure. Unit cost, sales volume, and verified outcomes are not connected.';
+    $('#pwMorningFollowup').textContent = 'Price position is not profit exposure. Simulations use saved cost and volume inputs and hold demand constant.';
 
-    $('#pwProfitRisk').textContent = '—';
-    $('#pwProfitRiskNote').textContent = 'Needs unit cost + sales volume';
+    const prioritySimulation = actionItem
+      ? profitWatchDecisions.get(Number(actionItem.id))?.market_price_simulation
+      : null;
+    $('#pwProfitRisk').textContent = prioritySimulation
+      ? `${prioritySimulation.monthly_contribution_change > 0 ? '+' : ''}${watchMoney(prioritySimulation.monthly_contribution_change, prioritySimulation.currency)} / mo`
+      : '—';
+    $('#pwProfitRiskNote').textContent = prioritySimulation
+      ? `Market-price scenario for ${actionItem.item} · fixed volume`
+      : 'Needs same-currency market data and saved cost + volume';
     $('#pwRecoverable').textContent = '—';
     $('#pwRecoverableNote').textContent = 'No verified action outcomes recorded';
     $('#pwPriceGap').textContent = gapAverage === null ? '—' : `${gapAverage > 0 ? '+' : ''}${gapAverage.toFixed(1)}%`;
     $('#pwPriceGapNote').textContent = comparable.length
       ? `Average market gap · ${comparable.length} same-currency observation${comparable.length === 1 ? '' : 's'}`
       : 'No comparable live prices yet';
-    $('#pwTwinScore').textContent = 'Not scored';
-    $('#pwTwinScoreNote').textContent = 'Needs costs, demand, and outcomes';
-    $('#pwCoachScore').textContent = 'Twin score: not scored';
+    const layerReadiness = [
+      competitors.some(item => profitWatchDecisions.get(Number(item.id))?.profile),
+      competitors.some(item => profitWatchDecisions.get(Number(item.id))?.market),
+      competitors.some(item => (profitWatchDecisions.get(Number(item.id))?.behavior?.observations_30d || 0) >= 2),
+      competitors.some(item => profitWatchDecisions.get(Number(item.id))?.trust?.score !== null
+        && profitWatchDecisions.get(Number(item.id))?.trust?.score !== undefined),
+      competitors.some(item => profitWatchDecisions.get(Number(item.id))?.market_price_simulation),
+      competitors.some(item => profitWatchDecisions.get(Number(item.id))?.recommendation),
+    ];
+    const readyLayerCount = layerReadiness.filter(Boolean).length;
+    $('#pwTwinScore').textContent = `${readyLayerCount} / 6`;
+    $('#pwTwinScoreNote').textContent = `${layerReadiness.map((ready, index) => `${['Cost', 'Market', 'Behaviour', 'Trust', 'Simulation', 'Action'][index]} ${ready ? 'ready' : 'waiting'}`).join(' · ')}`;
+    $('#pwCoachScore').textContent = `Layer readiness: ${readyLayerCount} / 6`;
     $('#pwCoachTiming').textContent = latestScan
       ? `Latest scan: ${new Date(latestScan).toLocaleString(selectedLocale)}`
       : 'Timing: no saved scan';
     $('#pwCoachSummary').textContent = priority
-      ? `Observed ${watchMoney(priority.lastPrice, priority.lastPriceCurrency || priority.currency)} at ${priority.competitor} versus your ${watchMoney(priority.mine, priority.currency)} reference. Verify product equivalence and landed costs; the engine cannot estimate profit impact from current data.`
+      ? `Observed ${watchMoney(priority.lastPrice, priority.lastPriceCurrency || priority.currency)} at ${priority.competitor} versus your ${watchMoney(priority.mine, priority.currency)} reference. ${profitWatchDecisions.get(Number(priority.id))?.recommendation?.reason || 'Verify product equivalence, currency, and source evidence.'}`
       : 'Connect a monitored product page and record a price to compare your reference against a live observation.';
     $('#pwEngineStatus').textContent = !PW_LIVE
       ? 'Sign in to load workspace price records.'
+      : profitWatchLayerError
+        ? `Decision layer API error: ${profitWatchLayerError}`
       : providerHealth?.openai_configured === false
         ? 'Live records connected; price scans need OPENAI_API_KEY configured on the backend.'
         : `${competitors.length} monitor${competitors.length === 1 ? '' : 's'} · ${observed.length} saved price${observed.length === 1 ? '' : 's'}${latestScan ? ` · refreshed ${new Date(latestScan).toLocaleTimeString(selectedLocale)}` : ''}`;
@@ -577,55 +832,58 @@
       return `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(item.competitor)}${level ? ` · approximate ${esc(level)} level` : ' · open Maps profile'} ↗</a>`;
     }).join('');
 
-    const totalChanges = observed.reduce((sum, item) => sum + watchRecentChanges(item), 0);
-    const historyCount = observed.filter(item => (competitorHistory.get(item.id)?.rows?.length || 0) > 1).length;
+    const totalChanges = observed.reduce((sum, item) => sum + (profitWatchDecisions.get(Number(item.id))?.behavior?.price_changes_30d ?? watchRecentChanges(item)), 0);
+    const historyCount = observed.filter(item => (profitWatchDecisions.get(Number(item.id))?.behavior?.observations_30d || 0) > 1).length;
     $('#pwBehaviorCoverage').textContent = historyCount ? `${historyCount} with history` : 'Learning';
     $('#pwBehaviorSummary').textContent = historyCount
-      ? `${totalChanges} recorded price change${totalChanges === 1 ? '' : 's'} in the last 30 days across ${historyCount} monitored item${historyCount === 1 ? '' : 's'}. No copycat pattern is inferred.`
-      : 'Price patterns need multiple dated observations. Copycat and weekend patterns also need your own price-change history.';
+      ? `${totalChanges} saved market-price change${totalChanges === 1 ? '' : 's'} in the last 30 days across ${historyCount} items with repeat observations. This describes listings only; it does not infer competitor intent.`
+      : 'Behaviour layer is live, but needs at least two dated scans in a currency to describe a price movement.';
 
     const freshCount = observed.filter(item => watchFreshness(item) === 'fresh').length;
     const recentCount = observed.filter(item => watchFreshness(item) === 'recent').length;
     const staleCount = observed.filter(item => watchFreshness(item) === 'stale').length;
     const notVerifiedCount = observed.filter(item => watchFreshness(item) === 'missing').length;
-    const evidenceCount = observed.filter(item => Boolean(item.lastEvidence)).length;
-    $('#pwTrustCoverage').textContent = observed.length ? `${evidenceCount}/${observed.length} evidence` : 'No scans';
+    const scoredCount = observed.filter(item => profitWatchDecisions.get(Number(item.id))?.trust?.score !== null
+      && profitWatchDecisions.get(Number(item.id))?.trust?.score !== undefined).length;
+    $('#pwTrustCoverage').textContent = observed.length ? `${scoredCount}/${observed.length} scored` : 'No scans';
     $('#pwTrustSummary').textContent = observed.length
-      ? `${freshCount} fresh · ${recentCount} recent · ${staleCount} stale · ${notVerifiedCount} not verified. No numeric trust score is calculated.`
-      : 'Trust score is not calculated. Review each source and scan time.';
+      ? `${freshCount} fresh · ${recentCount} recent · ${staleCount} stale · ${notVerifiedCount} not verified. ${scoredCount} evidence-quality score${scoredCount === 1 ? '' : 's'} use documented factors; scores are not probabilities.`
+      : 'Trust awaits a saved observation; the score is a transparent evidence-quality heuristic, not a probability.';
 
     const actionProduct = $('#pwActionProduct');
     const actionSubtitle = $('#pwActionSubtitle');
     const actionWhy = $('#pwActionWhy');
     const actionConfidence = $('#pwActionConfidence');
     const decisionOptions = $('#pwDecisionOptions');
-    if (priority) {
-      const position = watchPosition(priority);
-      const gap = watchGap(priority) * 100;
-      const sourceUrl = safePublicUrl(priority.url);
-      actionProduct.textContent = `· ${priority.item} · ${priority.competitor}`;
-      actionSubtitle.textContent = 'Three safe next steps based on the saved public observation; no price or supplier changes are applied.';
-      actionWhy.textContent = `${priority.competitor} listed ${priority.item} at ${watchMoney(priority.lastPrice, priority.lastPriceCurrency || priority.currency)}. Your reference is ${watchMoney(priority.mine, priority.currency)}${position === 'lower' ? `, a ${Math.abs(gap).toFixed(1)}% lower observation` : `, a ${Math.abs(gap).toFixed(1)}% difference`}. Verify the exact product, unit, tax, and delivery.`;
-      const priorityFreshness = watchFreshness(priority);
-      actionConfidence.textContent = priorityFreshness === 'fresh'
-        ? 'Fresh source · verify match'
-        : priorityFreshness === 'recent'
-          ? 'Recent source · verify match'
-          : 'Source needs review';
+    if (actionItem) {
+      const layer = profitWatchDecisions.get(Number(actionItem.id));
+      const recommendation = layer?.recommendation;
+      const trust = layer?.trust;
+      const sourceUrl = safePublicUrl(actionItem.url);
+      const canLogAction = Boolean(PW_LIVE && currentUser && currentUser.role !== 'viewer' && recommendation);
+      const marketPriceUsable = layer?.market
+        && layer.market.currency.toUpperCase() === actionItem.currency.toUpperCase();
+      actionProduct.textContent = `· ${actionItem.item} · ${actionItem.competitor}`;
+      actionSubtitle.textContent = recommendation
+        ? `${recommendation.label} · review only; the engine does not change prices automatically.`
+        : 'No recommendation loaded. Check the decision-layer API status.';
+      actionWhy.textContent = recommendation?.reason || 'The latest evidence does not support a recommendation.';
+      actionConfidence.textContent = trust?.score !== null && trust?.score !== undefined
+        ? `${trust.score}/100 evidence quality · ${trust.freshness}`
+        : 'Evidence quality not scored';
       decisionOptions.innerHTML = `
-        <article class="pw-option-card"><span class="pw-eyebrow">A · REVIEW</span><h3>Verify the public listing</h3><p>Confirm product, size, tax, and delivery before making a pricing decision.</p><div class="pw-option-buttons">${sourceUrl ? `<a class="btn small" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Open source</a>` : '<span class="pw-muted">Source URL unavailable</span>'}</div></article>
-        <article class="pw-option-card"><span class="pw-eyebrow">B · REFRESH</span><h3>Scan the price again</h3><p>Capture a fresh website observation and compare it with the saved history.</p><div class="pw-option-buttons"><button class="btn small" type="button" data-scan-competitor="${priority.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>Scan again</button></div></article>
-        <article class="pw-option-card"><span class="pw-eyebrow">C · SHARE</span><h3>Ask your team to verify</h3><p>Copy a factual note with the observed price and your reference.</p><div class="pw-option-buttons"><button class="btn small" type="button" data-copy-note="${priority.id}">Copy WhatsApp / SMS note</button></div></article>`;
+        <article class="pw-option-card"><span class="pw-eyebrow">A · ACTION</span><h3>${esc(recommendation?.label || 'Review evidence')}</h3><p>${esc(recommendation?.reason || 'Refresh the decision layer before choosing a next step.')}</p><div class="pw-option-buttons">${canLogAction ? `<button class="btn small" type="button" data-record-action="${actionItem.id}">Log recommendation review</button>` : '<span class="pw-muted">Review is read-only for this account</span>'}</div></article>
+        <article class="pw-option-card"><span class="pw-eyebrow">B · SIMULATE</span><h3>Test a scenario</h3><p>${marketPriceUsable ? `Use the latest ${esc(layer.market.currency)} market price as a scenario, then review margin and fixed-volume contribution.` : 'Save a source-backed cost profile and same-currency market price before simulating.'}</p><div class="pw-option-buttons"><button class="btn small" type="button" data-use-market-price="${actionItem.id}" ${marketPriceUsable ? '' : 'disabled'}>Load market price</button></div></article>
+        <article class="pw-option-card"><span class="pw-eyebrow">C · VERIFY</span><h3>Check the source again</h3><p>Confirm the exact product, unit, tax, promotion, and capture time before considering action.</p><div class="pw-option-buttons">${sourceUrl ? `<a class="btn small" href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">Open source</a>` : '<span class="pw-muted">Source URL unavailable</span>'}<button class="btn small" type="button" data-scan-competitor="${actionItem.id}" ${scanAvailable ? '' : 'disabled title="Website scans require OPENAI_API_KEY on the backend."'}>Scan again</button></div></article>`;
     } else {
       actionProduct.textContent = '';
-      actionSubtitle.textContent = 'No action recommendation until the engine has a same-currency saved price.';
-      actionWhy.textContent = unscanned.length
-        ? `Add or scan a public competitor URL for ${unscanned[0].item}. Profit at risk remains unavailable without unit cost and sales volume.`
-        : 'There are no comparable saved prices. Add a public URL or check that the monitored and reference currencies match.';
-      actionConfidence.textContent = 'Insufficient comparable evidence';
-      decisionOptions.innerHTML = '<div class="empty pw-action-empty">No supported price action yet. The engine will show an option after a comparable website price is saved.</div>';
+      actionSubtitle.textContent = 'No monitored item is available for a recommendation.';
+      actionWhy.textContent = 'Add a public price monitor to activate market evidence, cost profiles, and action review.';
+      actionConfidence.textContent = 'Waiting for a monitored item';
+      decisionOptions.innerHTML = '<div class="empty pw-action-empty">Add a monitored item to start the six decision layers.</div>';
     }
 
+    renderProfitWorkbench();
     const checkButton = $('#pwCheckPrices');
     checkButton.disabled = !competitors.length || !scanAvailable;
     if (!checkButton.dataset.bound) {
@@ -699,6 +957,19 @@
         }
       });
     });
+    document.querySelectorAll('#competitorRows [data-record-action], #pwDecisionOptions [data-record-action]').forEach(button => {
+      button.addEventListener('click', () => recordProfitWatchAction(button.getAttribute('data-record-action'), button));
+    });
+    document.querySelectorAll('#pwDecisionOptions [data-use-market-price]').forEach(button => {
+      button.addEventListener('click', () => {
+        const competitorId = button.getAttribute('data-use-market-price');
+        $('#pwProfileCompetitor').value = competitorId;
+        selectedProfitCompetitorId = competitorId;
+        renderProfitWorkbench(true);
+        $('#pwScenarioPrice').focus();
+        $('#pwProfitConsole').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
     document.querySelectorAll('#pwDecisionOptions [data-copy-note]').forEach(button => {
       button.addEventListener('click', async () => {
         const item = competitors.find(candidate => String(candidate.id) === button.getAttribute('data-copy-note'));
@@ -735,25 +1006,45 @@
   function answerDecisionQuestion(question) {
     const query = question.trim().toLowerCase();
     if (!query) return 'Enter a product, competitor, or question to search saved price observations.';
-    if (/profit|risk|recover|margin|customer|sales/.test(query)) {
-      return 'Profit impact, recovery, margin, and customer loss are not calculated: this workspace does not connect verified unit costs, sales volume, or action outcomes.';
-    }
-    if (/copycat|follower|weekend|aggress/.test(query)) {
-      return 'Behaviour evidence is limited to price changes in saved scans. Copycat, follower, weekend, and aggression labels are not inferred without an owner price-change log and more history.';
-    }
-    const match = competitors.find(item =>
+    const namedMatch = competitors.find(item =>
       query.includes(item.item.toLowerCase()) || query.includes(item.competitor.toLowerCase()),
     );
+    if (/profit|risk|recover|margin|customer|sales/.test(query)) {
+      const layer = namedMatch
+        ? profitWatchDecisions.get(Number(namedMatch.id))
+        : [...profitWatchDecisions.values()].find(item => item.market_price_simulation);
+      if (layer?.market_price_simulation) {
+        const simulation = layer.market_price_simulation;
+        const change = Number(simulation.monthly_contribution_change);
+        return `At ${watchMoney(simulation.scenario_price, simulation.currency)}, estimated monthly contribution changes by ${change > 0 ? '+' : ''}${watchMoney(change, simulation.currency)} versus the reference, assuming ${simulation.monthly_units} units stay constant. This is a scenario, not a demand forecast; it excludes fixed overhead, taxes, and unrecorded costs.`;
+      }
+      return layer?.profile
+        ? 'A cost profile is saved, but there is no same-currency market scenario. Enter a scenario price in Cost Truth & Profit Simulation.'
+        : 'No cost and volume profile is saved for this item. Enter source-backed unit cost and monthly units in Cost Truth & Profit Simulation to run a fixed-volume scenario; customer loss and recovery are not inferred.';
+    }
+    if (/copycat|follower|weekend|aggress/.test(query)) {
+      const behavior = namedMatch ? profitWatchDecisions.get(Number(namedMatch.id))?.behavior : null;
+      return behavior
+        ? `${behavior.observations_30d} saved price observations and ${behavior.price_changes_30d} observed price changes in the last 30 days; direction is ${behavior.direction}${behavior.movement_percent === null ? '' : ` (${behavior.movement_percent > 0 ? '+' : ''}${behavior.movement_percent}%)`}. This describes listing prices only; competitor intent and customer behaviour are not inferred.`
+        : 'Behaviour summaries count dated public-price scans only. Copycat, follower, weekend, and aggression labels are not inferred.';
+    }
+    const match = namedMatch;
     if (match) {
       if (!watchHasPrice(match)) {
         return `No website price is saved for ${match.item} at ${match.competitor}. The last scan status is ${match.checked || 'not scanned'}.`;
       }
+      const layer = profitWatchDecisions.get(Number(match.id));
       const currentPrice = watchMoney(match.lastPrice, match.lastPriceCurrency || match.currency);
       const gapText = watchPosition(match) === 'uncomparable'
         ? 'Currencies differ, so no direct price comparison is available.'
         : `${Math.abs(watchGap(match) * 100).toFixed(1)}% ${watchPosition(match) === 'lower' ? 'below' : watchPosition(match) === 'higher' ? 'above' : 'within 3% of'} your reference ${watchMoney(match.mine, match.currency)}.`;
       const evidence = match.lastEvidence ? ` Saved evidence: ${match.lastEvidence}.` : ' No source evidence was saved.';
-      return `${match.competitor} listed ${match.item} at ${currentPrice}; scanned ${match.checked || 'at an unknown time'}. ${gapText}${evidence} Verify the exact product, size, tax, and delivery before acting.`;
+      const trust = layer?.trust;
+      const trustSummary = trust?.score === null || trust?.score === undefined
+        ? ' Evidence quality is unscored.'
+        : ` Evidence quality is ${trust.score}/100 (${trust.label}), a heuristic rather than a probability.`;
+      const recommendation = layer?.recommendation?.reason || 'No recommendation is currently available.';
+      return `${match.competitor} listed ${match.item} at ${currentPrice}; scanned ${match.checked || 'at an unknown time'}. ${gapText}${evidence}${trustSummary} Next step: ${recommendation}`;
     }
     const lower = competitors.filter(item => watchPosition(item) === 'lower');
     return `The workspace has ${competitors.length} monitored URL${competitors.length === 1 ? '' : 's'}, ${watchHasPriceCount()} saved website price${watchHasPriceCount() === 1 ? '' : 's'}, and ${lower.length} same-currency observation${lower.length === 1 ? '' : 's'} below your reference. Ask about a named product or competitor for its saved evidence.`;
@@ -806,21 +1097,42 @@
       return `"${safe.replace(/"/g, '""')}"`;
     };
     const rows = [
-      ['Product / service', 'Business sector', 'Competitor', 'Your reference', 'Reference currency', 'Last observed price', 'Observed currency', 'Position', 'Price gap percent', 'Last checked', 'Evidence', 'Public URL'],
-      ...competitors.map(item => [
-        item.item,
-        item.industry || 'General business',
-        item.competitor,
-        item.mine,
-        item.currency,
-        item.lastPrice ?? '',
-        item.lastPriceCurrency || item.currency,
-        watchPositionLabel(watchPosition(item)),
-        watchPosition(item) === 'uncomparable' || !watchHasPrice(item) ? '' : (watchGap(item) * 100).toFixed(2),
-        item.lastCheckedAt || '',
-        item.lastEvidence || '',
-        item.url || '',
-      ]),
+      ['Product / service', 'Business sector', 'Competitor', 'Your reference', 'Reference currency', 'Last observed price', 'Observed currency', 'Position', 'Price gap percent', 'Last checked', 'Market evidence', 'Extraction confidence', 'Product match', '30-day observations', '30-day price changes', 'Observed movement percent', 'Evidence trust score', 'Trust freshness', 'Unit cost', 'Monthly units', 'Minimum margin percent', 'Market scenario monthly contribution change', 'Recommended action', 'Recommendation reason', 'Last action review', 'Public URL'],
+      ...competitors.map(item => {
+        const layer = profitWatchDecisions.get(Number(item.id));
+        const behaviorData = layer?.behavior;
+        const trust = layer?.trust;
+        const simulation = layer?.market_price_simulation;
+        const lastAction = profitWatchActions.find(action => Number(action.competitor_id) === Number(item.id));
+        return [
+          item.item,
+          item.industry || 'General business',
+          item.competitor,
+          item.mine,
+          item.currency,
+          item.lastPrice ?? '',
+          item.lastPriceCurrency || item.currency,
+          watchPositionLabel(watchPosition(item)),
+          watchPosition(item) === 'uncomparable' || !watchHasPrice(item) ? '' : (watchGap(item) * 100).toFixed(2),
+          item.lastCheckedAt || '',
+          item.lastEvidence || '',
+          layer?.market?.confidence ?? '',
+          layer?.market?.product_match || '',
+          behaviorData?.observations_30d ?? 0,
+          behaviorData?.price_changes_30d ?? 0,
+          behaviorData?.movement_percent ?? '',
+          trust?.score ?? '',
+          trust?.freshness || '',
+          layer?.profile?.unit_cost ?? '',
+          layer?.profile?.monthly_units ?? '',
+          layer?.profile?.minimum_margin_percent ?? '',
+          simulation?.monthly_contribution_change ?? '',
+          layer?.recommendation?.label || '',
+          layer?.recommendation?.reason || '',
+          lastAction ? `${lastAction.note} · ${lastAction.actor} · ${lastAction.created_at}` : '',
+          item.url || '',
+        ];
+      }),
     ];
     try {
       const file = new File([`\uFEFF${rows.map(row => row.map(csvField).join(',')).join('\r\n')}`], 'profitwatch-decision-engine.csv', { type: 'text/csv;charset=utf-8' });
@@ -847,6 +1159,60 @@
   $('#competitorIndustryFilter')?.addEventListener('change', renderLiveCompetitors);
   $('#competitorEvidenceFilter')?.addEventListener('change', renderLiveCompetitors);
   $('#pwRefreshDecisionReview')?.addEventListener('click', renderDecisionReview);
+  $('#pwProfileCompetitor')?.addEventListener('change', () => renderProfitWorkbench(true));
+  $('#pwSaveCostProfile')?.addEventListener('click', async () => {
+    const button = $('#pwSaveCostProfile');
+    button.disabled = true;
+    try {
+      await saveProfitWatchProfile();
+      await loadProfitWatchLayers();
+      renderLiveCompetitors();
+      $('#pwCostStatus').textContent = 'Cost profile saved. Verify the source and assumptions before relying on its scenarios.';
+      toast('Cost truth saved to the shared workspace.');
+    } catch (error) {
+      $('#pwCostStatus').textContent = `Could not save cost truth: ${error.message}`;
+      toast(`Could not save cost truth: ${error.message}`);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('#pwRunSimulation')?.addEventListener('click', async () => {
+    const button = $('#pwRunSimulation');
+    const competitorId = Number($('#pwProfileCompetitor').value);
+    const scenarioPrice = Number($('#pwScenarioPrice').value);
+    if (!competitorId || !Number.isFinite(scenarioPrice) || scenarioPrice <= 0) {
+      $('#pwCostStatus').textContent = 'Select a monitored item and enter a positive scenario price.';
+      return;
+    }
+    button.disabled = true;
+    try {
+      await saveProfitWatchProfile();
+      const result = await pwApi('/api/profitwatch/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ competitor_id: competitorId, scenario_price: scenarioPrice }),
+      });
+      await loadProfitWatchLayers();
+      renderLiveCompetitors();
+      renderProfitWatchSimulation(result.simulation);
+      $('#pwCostStatus').textContent = 'Inputs saved. This is a fixed-volume scenario, not a demand forecast or price change.';
+    } catch (error) {
+      $('#pwCostStatus').textContent = `Simulation failed: ${error.message}`;
+      toast(`Simulation failed: ${error.message}`);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('#pwUseMarketPrice')?.addEventListener('click', () => {
+    const item = competitors.find(candidate => String(candidate.id) === $('#pwProfileCompetitor').value);
+    const market = item ? profitWatchDecisions.get(Number(item.id))?.market : null;
+    if (!item || !market || market.currency.toUpperCase() !== item.currency.toUpperCase()) {
+      $('#pwCostStatus').textContent = 'No same-currency market price is available for this item.';
+      return;
+    }
+    $('#pwScenarioPrice').value = String(market.price);
+    $('#pwCostStatus').textContent = `Loaded saved market price ${watchMoney(market.price, market.currency)} as a scenario only; no price was changed.`;
+  });
 
   function formatMoney(value, currency) {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';

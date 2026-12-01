@@ -1436,3 +1436,149 @@ html body #pwAuthGate #pwAuthMessage {
     width: 100%;
   }
 }
+
+.pw-profit-console {
+  margin-bottom: 10px;
+  border-color: #d7e3f2;
+}
+
+.pw-profit-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 16px 14px;
+}
+
+.pw-profit-form .field {
+  min-width: 0;
+  margin: 0;
+}
+
+.pw-profit-form .field label {
+  display: block;
+  margin-bottom: 5px;
+  color: #526780;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.pw-profit-form input,
+.pw-profit-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+}
+
+.pw-scenario-input {
+  display: flex;
+  gap: 6px;
+}
+
+.pw-scenario-input input {
+  flex: 1;
+}
+
+.pw-profit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  grid-column: 1 / -1;
+}
+
+.pw-profit-actions #pwCostStatus {
+  flex: 1 1 250px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.pw-simulation-results {
+  margin: 0 16px 14px;
+  padding: 10px 12px;
+  border: 1px solid #dfe7f3;
+  border-radius: 8px;
+  background: #f7faff;
+  color: #526780;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.pw-invoice-cost-candidate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 16px 14px;
+  padding: 9px 11px;
+  border: 1px solid #f1d8a6;
+  border-radius: 8px;
+  background: #fffaf0;
+  color: #73521a;
+  font-size: 10px;
+}
+
+.pw-invoice-cost-candidate[hidden] {
+  display: none;
+}
+
+.pw-action-log {
+  margin-bottom: 10px;
+}
+
+.pw-action-log .mini-list {
+  padding: 0 16px 14px;
+}
+
+.pw-action-log .mini-row {
+  align-items: flex-start;
+}
+
+.pw-action-log .mini-info small {
+  white-space: normal;
+}
+
+.pw-table-recommendation {
+  max-width: 260px;
+}
+
+.pw-table-recommendation b,
+.pw-table-recommendation small {
+  display: block;
+}
+
+.pw-table-recommendation b {
+  margin: 0 0 3px;
+  font-size: 10px;
+}
+
+.pw-table-recommendation small {
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+@media (max-width: 980px) {
+  .pw-profit-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .pw-profit-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pw-invoice-cost-candidate {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
