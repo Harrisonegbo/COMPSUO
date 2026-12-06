@@ -50,6 +50,7 @@
   let selectedInvoiceCostCandidate = null;
   let providerHealth = null;
   let lastClientRefreshAt = 0;
+  let localProfitLossSummary = { count: 0, latest: null, error: '' };
   let clientRefreshInProgress = false;
   let backendLoadLiveData = pwLoadLiveData;
   let originalRenderAll = renderAll;
@@ -147,6 +148,16 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ current_password: current, new_password: next }),
+        });
+
+        window.addEventListener('compsuo:pnl-summary', event => {
+          const summary = event.detail;
+          if (!summary || !Number.isInteger(summary.count)) {
+            console.warn('Received an invalid local P&L summary event.');
+            return;
+          }
+          localProfitLossSummary = summary;
+          if ($('#pwConnectedOverview')) renderConnectedOverview();
         });
         $('#pwCurrentPassword').value = '';
         $('#pwNewPassword').value = '';
@@ -1296,6 +1307,164 @@
     `;
   }
 
+  function renderConnectedOverview() {
+    const page = $('#page-dashboard');
+    const kpis = page?.querySelector('.grid.kpis');
+    if (!page || !kpis) return;
+    page.querySelectorAll('.layout-main, .section-grid, .briefing').forEach(section => {
+      section.style.display = 'none';
+    });
+
+    let overview = $('#pwConnectedOverview');
+    if (!overview) {
+      overview = document.createElement('section');
+      overview.id = 'pwConnectedOverview';
+      overview.className = 'pw-connected-overview';
+    }
+    const financialSummary = $('#pwQboFinancialSummary');
+    (financialSummary || kpis).insertAdjacentElement('afterend', overview);
+
+    const observed = competitors.filter(watchHasPrice);
+    const profiles = competitors.filter(item => profitWatchDecisions.get(Number(item.id))?.profile);
+    const simulations = competitors.filter(item => profitWatchDecisions.get(Number(item.id))?.market_price_simulation);
+    const fresh = observed.filter(item => watchFreshness(item) === 'fresh').length;
+    const qboChanges = quickBooksData?.price_changes || [];
+    const qboBills = quickBooksData?.bills || [];
+    const invoiceCostCandidates = competitors
+      .map(item => ({ item, candidate: profitWatchInvoiceCandidate(item) }))
+      .filter(entry => entry.candidate);
+    const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const exactSupplierMatches = qboChanges.map(change => ({
+      change,
+      item: competitors.find(item => normalize(item.item) === normalize(change.item)
+        && String(item.currency || '').toUpperCase() === String(change.currency || '').toUpperCase()),
+    }));
+
+    const signals = [];
+    invoiceCostCandidates.slice(0, 2).forEach(({ item, candidate }) => {
+      signals.push({
+        title: `Invoice cost candidate · ${item.item}`,
+        detail: `${watchMoney(candidate.unitPrice, candidate.currency)} from ${candidate.reference}. Verify the invoice and unit basis before saving.`,
+        action: 'Review cost input',
+        competitorId: item.id,
+      });
+    });
+    exactSupplierMatches.slice(0, 3).forEach(({ change, item }) => {
+      const direction = Number(change.change_percent) > 0 ? 'up' : Number(change.change_percent) < 0 ? 'down' : 'unchanged';
+      signals.push({
+        title: `Supplier price ${direction} · ${change.supplier} · ${change.item}`,
+        detail: `${Number(change.change_percent) > 0 ? '+' : ''}${change.change_percent}% in QuickBooks bill history · ${change.evidence || 'bill history'}${change.date ? ` · ${change.date}` : ''}.${item ? ' Exact-description match to a monitored item; verify unit and pack size.' : ' No exact-description match to a monitored item.'}`,
+        action: item ? 'Review linked item' : 'Review supplier history',
+        competitorId: item?.id,
+        page: 'analytics',
+      });
+    });
+    observed.slice(0, 3).forEach(item => {
+      const layer = profitWatchDecisions.get(Number(item.id));
+      const hasProfile = Boolean(layer?.profile);
+      const simulation = layer?.market_price_simulation;
+      const position = watchPosition(item);
+      const positionText = position === 'uncomparable'
+        ? 'Currencies differ; comparison unavailable.'
+        : position === 'lower'
+          ? 'Competitor is below your reference price.'
+          : position === 'higher'
+            ? 'Your reference price is below the competitor.'
+            : 'Prices are within the similar-price range.';
+      signals.push({
+        title: `Market observation · ${item.item} · ${item.competitor}`,
+        detail: `${watchMoney(item.lastPrice, item.lastPriceCurrency || item.currency)} · ${positionText} ${simulation
+          ? `Fixed-volume scenario: ${simulation.monthly_contribution_change > 0 ? '+' : ''}${watchMoney(simulation.monthly_contribution_change, simulation.currency)} / month.`
+          : hasProfile ? 'No saved scenario for this observation.' : 'Add verified cost and monthly volume to review a profit scenario.'}`,
+        action: hasProfile ? 'Review profit scenario' : 'Add cost and volume',
+        competitorId: item.id,
+        page: 'competitors',
+      });
+    });
+
+    const unreadAlerts = alerts.filter(alert => !alert.read && alert.apiKind !== 'quickbooks_observation');
+    unreadAlerts.slice(0, 2).forEach(alert => {
+      signals.push({
+        title: alert.title,
+        detail: alert.detail || 'Open the alert to review its saved evidence.',
+        action: 'Review alert',
+        page: 'alerts',
+      });
+    });
+
+    const sourceCard = (title, status, detail, action, pageName, className = '') => `
+      <article class="pw-source-card">
+        <div class="pw-source-card-head"><h3>${esc(title)}</h3><span class="pw-source-state ${className}">${esc(status)}</span></div>
+        <p>${esc(detail)}</p>
+        <button class="link" type="button" data-go="${esc(pageName)}">${esc(action)} →</button>
+      </article>`;
+    const financeStatus = quickBooksStatus?.connected
+      ? 'QuickBooks live'
+      : localProfitLossSummary.count ? 'Browser-local only' : 'No financial data';
+    const supplierDetail = quickBooksStatus?.connected
+      ? `${qboBills.length} QuickBooks bills · ${qboChanges.length} comparable supplier price movement${qboChanges.length === 1 ? '' : 's'} · read-only`
+      : `${invoices.length} saved invoice/bill record${invoices.length === 1 ? '' : 's'} · connect QuickBooks for synced bills and financial reports`;
+    const localPnlDetail = localProfitLossSummary.error
+      ? `Browser-local P&L unavailable: ${localProfitLossSummary.error}`
+      : localProfitLossSummary.latest
+        ? `${localProfitLossSummary.count} browser-local P&L record${localProfitLossSummary.count === 1 ? '' : 's'} · latest ${localProfitLossSummary.latest.entityName} · ${localProfitLossSummary.latest.period} · estimated net ${formatMoney(localProfitLossSummary.latest.netProfit, localProfitLossSummary.latest.currency)}`
+        : 'No manually entered browser-local P&L records';
+    const financeDetail = `${quickBooksData
+      ? `QuickBooks net income ${formatMoney(quickBooksData.kpis.net_income, quickBooksData.kpis.currency)} · ${quickBooksData.period.start} to ${quickBooksData.period.end}`
+      : 'QuickBooks report not connected'} · ${localPnlDetail}`;
+    const profitDetail = profiles.length
+      ? `${profiles.length} of ${competitors.length} monitored items have saved cost profiles · ${simulations.length} fixed-volume scenario${simulations.length === 1 ? '' : 's'}`
+      : 'No cost profiles saved yet. Invoice matches remain candidates until a user reviews and saves them.';
+    const signalRows = signals.slice(0, 7).map(signal => `
+      <article class="pw-connected-signal">
+        <div><b>${esc(signal.title)}</b><p>${esc(signal.detail)}</p></div>
+        ${signal.competitorId
+          ? `<button class="btn small" type="button" data-open-profitwatch="${esc(signal.competitorId)}">${esc(signal.action)}</button>`
+          : `<button class="btn small" type="button" data-go="${esc(signal.page || 'alerts')}">${esc(signal.action)}</button>`}
+      </article>`).join('');
+
+    overview.innerHTML = `
+      <div class="pw-connected-heading">
+        <div><span class="pw-eyebrow">CONNECTED BUSINESS OVERVIEW</span><h2>One view. Evidence from each source.</h2>
+          <p>Market observations, supplier records, and financial data stay linked to their source. A price comparison is not a profit forecast.</p></div>
+        <span class="pw-connected-updated">${lastClientRefreshAt ? `Refreshed ${new Date(lastClientRefreshAt).toLocaleTimeString(selectedLocale)}` : 'Waiting for live records'}</span>
+      </div>
+      <div class="pw-source-grid">
+        ${sourceCard('Market prices', `${observed.length} observed`, `${competitors.length} monitored URLs · ${fresh} fresh observation${fresh === 1 ? '' : 's'} · public-page scans`, 'Open Price Watch', 'competitors', observed.length ? 'is-ready' : '')}
+        ${sourceCard('Supplier costs', quickBooksStatus?.connected ? 'QuickBooks live' : 'QuickBooks off', supplierDetail, quickBooksStatus?.connected ? 'Review supplier changes' : 'Connect a source', quickBooksStatus?.connected ? 'analytics' : 'settings', quickBooksStatus?.connected ? 'is-ready' : 'is-pending')}
+        ${sourceCard('Profit review', `${profiles.length} cost profile${profiles.length === 1 ? '' : 's'}`, profitDetail, 'Review scenarios', 'competitors', profiles.length ? 'is-ready' : '')}
+        ${sourceCard('Financials', financeStatus, financeDetail, 'Open P&L monitor', 'profitloss', qboConnected ? 'is-ready' : localProfitLossSummary.count ? '' : 'is-pending')}
+      </div>
+      <div class="pw-connected-flow" aria-label="How COMPSUO connects data">
+        <div><span>1</span><b>Connect sources</b><small>QuickBooks bills and public price pages</small></div>
+        <i aria-hidden="true">→</i>
+        <div><span>2</span><b>Verify evidence</b><small>Check item, currency, source, and unit</small></div>
+        <i aria-hidden="true">→</i>
+        <div><span>3</span><b>Review profit</b><small>Save cost and volume; scenarios hold volume constant</small></div>
+        <i aria-hidden="true">→</i>
+        <div><span>4</span><b>Record a decision</b><small>Human review only; no automatic price changes</small></div>
+      </div>
+      <section class="pw-connected-queue card">
+        <div class="card-head"><div><h2>Signals to review</h2><p>Cross-source matches are suggestions to verify, not automatic conclusions.</p></div><button class="link" type="button" data-go="competitors">Open decision workspace →</button></div>
+        <div class="pw-connected-signals">${signalRows || '<div class="empty">No cross-source signals yet. Add a public price monitor or connect QuickBooks to start linking market and business records.</div>'}</div>
+      </section>
+    `;
+  }
+
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-open-profitwatch]');
+    if (!button) return;
+    const competitorId = button.getAttribute('data-open-profitwatch');
+    showPage('competitors');
+    window.setTimeout(() => {
+      const select = $('#pwProfileCompetitor');
+      if (!select || ![...select.options].some(option => option.value === competitorId)) return;
+      select.value = competitorId;
+      select.dispatchEvent(new Event('change'));
+      $('#pwProfitConsole')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  });
+
   function renderPurchaseOrders() {
     const page = $('#page-suppliers');
     if (!page) return;
@@ -1319,19 +1488,26 @@
   function renderLiveSurface() {
     const connected = Boolean(PW_LIVE);
     const qboConnected = Boolean(quickBooksStatus?.connected);
+    const observed = competitors.filter(watchHasPrice);
+    const supplierMovementCount = quickBooksData?.price_changes?.length;
     $('#page-suppliers [data-action="addSupplier"]')?.remove();
     $('#page-products [data-action="addProduct"]')?.remove();
     const count = (selector, value) => { const el = $(selector); if (el) el.textContent = String(value); };
     count('#kpiCompetitors', connected ? competitors.length : 0);
-    count('#kpiChanges', connected ? alerts.length : 0);
-    count('#kpiSavings', '—');
+    count('#kpiChanges', connected ? observed.length : 0);
+    count('#kpiSavings', qboConnected ? supplierMovementCount : '—');
     count('#kpiActions', connected ? alerts.filter(alert => !alert.read).length : 0);
     const dashboardLabels = $('#page-dashboard .grid.kpis')?.querySelectorAll('.kpi-label') || [];
-    if (dashboardLabels[1]) dashboardLabels[1].textContent = 'Recorded alerts';
+    if (dashboardLabels[0]) dashboardLabels[0].textContent = 'Competitor URLs tracked';
+    if (dashboardLabels[1]) dashboardLabels[1].textContent = 'Competitor prices observed';
+    if (dashboardLabels[2]) dashboardLabels[2].textContent = 'Supplier price movements';
+    if (dashboardLabels[3]) dashboardLabels[3].textContent = 'Unread alerts';
     const kpiNotes = $('#page-dashboard .grid.kpis')?.querySelectorAll('.kpi-note') || [];
-    if (kpiNotes[0]) kpiNotes[0].textContent = 'Live monitored URLs';
-    if (kpiNotes[1]) kpiNotes[1].textContent = 'Recorded backend alerts and bill history';
-    if (kpiNotes[2]) kpiNotes[2].textContent = 'No estimated savings';
+    if (kpiNotes[0]) kpiNotes[0].textContent = 'Saved workspace monitors';
+    if (kpiNotes[1]) kpiNotes[1].textContent = 'Saved public-page observations';
+    if (kpiNotes[2]) kpiNotes[2].textContent = qboConnected
+      ? 'Comparable QuickBooks bill history'
+      : 'Connect QuickBooks to load bill history';
     if (kpiNotes[3]) kpiNotes[3].textContent = 'Unread live alerts';
 
     const analyticsValues = $('#page-analytics .grid.kpis')?.querySelectorAll('.kpi-value') || [];
@@ -1366,10 +1542,9 @@
     if (dashboardChartDescriptions[1]) dashboardChartDescriptions[1].textContent = 'Recorded website prices only.';
     const position = $('#page-dashboard .donut-row');
     if (position) {
-      const observed = competitors.filter(item => item.liveRecord && item.lastPrice !== null);
-      const cheaper = observed.filter(item => competitorPosition(item) === 'lower').length;
-      const similar = observed.filter(item => competitorPosition(item) === 'similar').length;
-      const moreExpensive = observed.filter(item => competitorPosition(item) === 'higher').length;
+      const cheaper = observed.filter(item => watchPosition(item) === 'lower').length;
+      const similar = observed.filter(item => watchPosition(item) === 'same').length;
+      const moreExpensive = observed.filter(item => watchPosition(item) === 'higher').length;
       position.innerHTML = `<div class="donut"><div class="donut-center">${observed.length}<small>Observed</small></div></div><div class="legend"><div>Competitor cheaper <b>${cheaper}</b></div><div>Similar <b>${similar}</b></div><div>You are cheaper <b>${moreExpensive}</b></div></div>`;
     }
     const supplierAlerts = $('#dashSupplierAlerts');
@@ -1388,7 +1563,7 @@
     const settingsNote = $('#page-settings .notice');
     if (settingsNote) settingsNote.textContent = 'Live mode only. Individual accounts and roles protect this shared workspace; provider tokens remain server-side and encrypted.';
     const settingsTitle = $('#page-settings .pagehead p');
-    if (settingsTitle) settingsTitle.textContent = 'Connect live business data sources and manage the private workspace.';
+    if (settingsTitle) settingsTitle.textContent = 'Connect live business data sources and manage this shared company workspace.';
     const statusRows = $('#page-settings .card')?.querySelectorAll('.mini-row') || [];
     if (statusRows[0]) statusRows[0].querySelector('.tag').textContent = connected ? 'Live' : 'Unavailable';
     if (statusRows[1]) statusRows[1].querySelector('.tag').textContent = connected ? 'Live' : 'Unavailable';
@@ -1401,6 +1576,7 @@
     renderProductRows();
     renderAnalyticsRows();
     renderFinancialSummary();
+    renderConnectedOverview();
     renderPurchaseOrders();
     const productNote = $('#page-products .card-head p');
     if (productNote) productNote.textContent = qboConnected ? 'Read-only active products and services from QuickBooks Online.' : 'Connect QuickBooks to load live products and services.';

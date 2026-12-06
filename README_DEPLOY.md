@@ -5,6 +5,7 @@ The dashboard loads only saved workspace records and configured provider data; i
 ## What is live
 
 - Competitor records, scans, uploaded invoice extraction, and alerts are stored by the FastAPI backend.
+- The live dashboard brings together public-page price observations, QuickBooks bill-price movements and Profit and Loss data, browser-local manual P&L summaries, invoice cost candidates, and saved ProfitWatch scenarios. Manual P&L records remain in the current browser and are not synced. Exact-description and currency matches are review candidates only; verify units and source documents before saving cost profiles. Recommendations never change prices automatically.
 - Competitor Price Watch categorizes monitors across general businesses, small businesses, large enterprises, retail/FMCG, pharmacies, small shops, food/bakeries, professional services, wholesale/distribution, manufacturers, hospitals, and cross-sector monitoring. Sector labels organize and filter monitors; exact prices still require a permitted public product or service URL.
 - Google Places can find competitor businesses and return an approximate business price level. Exact product or service prices are scanned from a monitored public website URL; Google Maps does not provide those item-level prices.
 - Competitor Price Watch stores public-page price, capture time, source evidence, extraction confidence, and product-match text. Price comparisons and simulations are shown only for matching currencies.

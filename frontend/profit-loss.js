@@ -254,6 +254,18 @@
       const operatingCosts = record.fees + record.shipping + record.ads + record.payroll + record.rent + record.other;
       return `<tr><td><b>${escapeHtml(formatPeriod(record.period))}</b><small>${escapeHtml(record.entityName)} · ${escapeHtml(record.entityType)}</small></td><td>${formatMoney(record.revenue, record.currency)}</td><td>${formatMoney(record.cogs, record.currency)}</td><td>${formatMoney(operatingCosts, record.currency)}</td><td>${formatMoney(record.interest, record.currency)} / ${formatMoney(record.tax, record.currency)}</td><td class="${result.net < 0 ? 'red' : 'green'}">${formatMoney(result.net, record.currency)}</td><td><button class="btn small" type="button" data-pwm-delete="${escapeHtml(record.id)}" aria-label="Delete ${escapeHtml(formatPeriod(record.period))} record">Delete</button></td></tr>`;
     }).join('') : '<tr><td colspan="7" class="empty">No records yet. Enter your figures above to get started.</td></tr>';
+    window.dispatchEvent(new CustomEvent('compsuo:pnl-summary', {
+      detail: {
+        count: records.length,
+        latest: latest ? {
+          entityName: latest.entityName,
+          period: latest.period,
+          currency: latest.currency,
+          netProfit: calculate(latest).net,
+        } : null,
+        error: storageError,
+      },
+    }));
   }
 
   function csvCell(value) {
