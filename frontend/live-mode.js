@@ -9,6 +9,8 @@
     #pwAuthGate p { color: #64748b; font-size: 13px; }
     #pwAuthGate label { display: block; margin: 14px 0 6px; font-size: 12px; font-weight: 650; }
     #pwAuthGate input { width: 100%; padding: 10px 12px; border: 1px solid #d6deea; border-radius: 8px; }
+    #pwApiControls { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+    #pwApiMessage { min-height: 18px; margin: 5px 0 10px; font-size: 11px !important; }
     #pwAuthGate .pw-auth-switch { display: flex; justify-content: center; gap: 6px; align-items: center; }
     #pwAuthGate .pw-auth-switch button { border: 0; background: none; color: #2676ee; font-weight: 700; }
     #pwAuthMessage { min-height: 20px; color: #9a5a00 !important; }
@@ -22,6 +24,11 @@
         <p id="pwAuthDescription">Sign in with your account to access this workspace.</p>
         <label for="pwApiUrl">Backend API URL</label>
         <input id="pwApiUrl" type="url" autocomplete="url" required>
+        <div id="pwApiControls">
+          <button class="btn small" type="button" id="pwCheckApi">Check API connection</button>
+          <button class="btn small" type="button" id="pwUseDefaultApi">Use default API URL</button>
+        </div>
+        <p id="pwApiMessage" role="status" aria-live="polite"></p>
         <label for="pwEmail">Email</label>
         <input id="pwEmail" type="email" autocomplete="username" required>
         <label for="pwPassword">Password</label>
@@ -150,15 +157,6 @@
           body: JSON.stringify({ current_password: current, new_password: next }),
         });
 
-        window.addEventListener('compsuo:pnl-summary', event => {
-          const summary = event.detail;
-          if (!summary || !Number.isInteger(summary.count)) {
-            console.warn('Received an invalid local P&L summary event.');
-            return;
-          }
-          localProfitLossSummary = summary;
-          if ($('#pwConnectedOverview')) renderConnectedOverview();
-        });
         $('#pwCurrentPassword').value = '';
         $('#pwNewPassword').value = '';
         message.textContent = 'Password changed. Other active sessions have been signed out.';
@@ -215,7 +213,14 @@
   }
 
   async function request(url, options = {}) {
-    const response = await fetch(url, { credentials: 'include', ...options });
+    let response;
+    try {
+      response = await fetch(url, { credentials: 'include', ...options });
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      const apiOrigin = String(url).match(/^https?:\/\/[^/]+/i)?.[0] || 'the configured API';
+      throw new Error(`Could not reach ${apiOrigin}. Confirm the API is online and allows requests from ${location.origin}.`);
+    }
     const body = await response.json().catch(() => ({}));
     if (response.status === 404) {
       throw new Error('Backend API route not found (404). Verify that this URL points to the deployed COMPSUO API service and that its latest backend deployment succeeded.');
@@ -223,6 +228,38 @@
     if (!response.ok) throw new Error(body.detail || `Request failed (${response.status}).`);
     return body;
   }
+
+  $('#pwUseDefaultApi').addEventListener('click', () => {
+    PW_API_BASE = pwSecureApiBase(PW_DEFAULT_API_BASE);
+    $('#pwApiUrl').value = PW_API_BASE;
+    localStorage.setItem('compsuoApiBase', PW_API_BASE);
+    $('#pwApiMessage').textContent = `Using ${PW_API_BASE}. Check the connection before signing in.`;
+  });
+  $('#pwCheckApi').addEventListener('click', async () => {
+    const enteredBase = pwSecureApiBase($('#pwApiUrl').value);
+    const message = $('#pwApiMessage');
+    const button = $('#pwCheckApi');
+    if (!enteredBase) {
+      message.textContent = 'Enter a valid backend API URL first.';
+      return;
+    }
+    PW_API_BASE = enteredBase;
+    $('#pwApiUrl').value = enteredBase;
+    localStorage.setItem('compsuoApiBase', enteredBase);
+    button.disabled = true;
+    message.textContent = 'Checking API and database…';
+    try {
+      const health = await request(`${PW_API_BASE}/api/health`);
+      if (health.status !== 'ok' || health.database !== 'ok') {
+        throw new Error(`API responded, but health is ${health.status || 'unknown'} and database is ${health.database || 'unknown'}.`);
+      }
+      message.textContent = `API and database are ready at ${PW_API_BASE}.`;
+    } catch (error) {
+      message.textContent = `Connection check failed: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   async function signIn(event) {
     event.preventDefault();
@@ -254,6 +291,9 @@
       }
       currentUser = result.user || currentUser;
       await boot();
+      if (!document.body.classList.contains('pw-authenticated')) {
+        message.textContent = 'The API accepted the login, but COMPSUO could not establish a session. Check browser cookie settings and the API session response.';
+      }
     } catch (error) {
       message.textContent = error.message;
     } finally {
@@ -1325,6 +1365,7 @@
     (financialSummary || kpis).insertAdjacentElement('afterend', overview);
 
     const observed = competitors.filter(watchHasPrice);
+    const qboConnected = Boolean(quickBooksStatus?.connected);
     const profiles = competitors.filter(item => profitWatchDecisions.get(Number(item.id))?.profile);
     const simulations = competitors.filter(item => profitWatchDecisions.get(Number(item.id))?.market_price_simulation);
     const fresh = observed.filter(item => watchFreshness(item) === 'fresh').length;
@@ -1463,6 +1504,16 @@
       select.dispatchEvent(new Event('change'));
       $('#pwProfitConsole')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 100);
+  });
+
+  window.addEventListener('compsuo:pnl-summary', event => {
+    const summary = event.detail;
+    if (!summary || !Number.isInteger(summary.count)) {
+      console.warn('Received an invalid local P&L summary event.');
+      return;
+    }
+    localProfitLossSummary = summary;
+    if ($('#pwConnectedOverview')) renderConnectedOverview();
   });
 
   function renderPurchaseOrders() {
